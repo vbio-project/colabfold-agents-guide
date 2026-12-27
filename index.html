@@ -19,12 +19,14 @@
       </a>
       <nav class="nav-links" id="nav-links">
         <a href="#swarm-scale">0. Scale</a>
-        <a href="#speedup-journey">1. Decisions</a>
-        <a href="#gpu-arch">2. GPU Silicon</a>
-        <a href="#precision-lab">3. Bits &amp; FP8</a>
-        <a href="#length-audit">4. Benchmarks</a>
-        <a href="#traps-hall">5. Traps</a>
-        <a href="#multi-gpu">6. GPUs &amp; Swarm</a>
+        <a href="#kernel-debugger">1. Code→GPU</a>
+        <a href="#commit-dissector">2. Every Commit</a>
+        <a href="#speedup-journey">3. Trajectory</a>
+        <a href="#gpu-arch">4. Silicon</a>
+        <a href="#precision-lab">5. Bits</a>
+        <a href="#length-audit">6. Audits</a>
+        <a href="#traps-hall">7. Traps</a>
+        <a href="#multi-gpu">8. Swarm</a>
       </nav>
       <button class="theme-btn" id="theme-toggle" title="Toggle light/dark mode">☀ Light Paper</button>
     </div>
@@ -81,10 +83,103 @@
       </div>
     </section>
 
-    <!-- ==================== CHAPTER 1: SPEEDUP JOURNEY & DECISIONS ==================== -->
+    <!-- ==================== CHAPTER 1: LINE-BY-LINE CUDA -> GPU DEBUGGER ==================== -->
+    <section class="chapter" id="kernel-debugger">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 01 · Line-by-Line Code → Silicon Debugger</div>
+        <h2>Step Through Real CUDA Kernel Lines on the GPU Architecture</h2>
+        <p class="chapter-lead">
+          No hand-waving. Pick one of 5 real <code>colabfold-cuda</code> kernels below and click any line (or press <strong>Next Line / Auto-Step</strong>).
+          Watch the exact physical GPU hardware block—<strong>HBM3, TMA Engine, 32-Bank SMEM, mbarrier, Warp Shuffle Crossbar, Register File, SFU, or Tensor Core</strong>—light up with the exact PTX/SASS instruction executed by that line.
+        </p>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="btn-group" id="kdbg-tabs"></div>
+            <div class="btn-group">
+              <button class="btn" id="kdbg-prev">← Prev Line</button>
+              <button class="btn amber active" id="kdbg-next">Next Line →</button>
+              <button class="btn emerald" id="kdbg-play">▶ Auto-Step</button>
+            </div>
+          </div>
+
+          <div id="kdbg-meta" class="callout cyan" style="margin-top:0; margin-bottom:1rem;"></div>
+
+          <div class="debugger-grid">
+            <div>
+              <div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--text-muted); margin-bottom:0.4rem;">REAL CUDA / PTX EXECUTION TRACE (CLICK ANY LINE)</div>
+              <div class="code-pane" id="kdbg-code"></div>
+            </div>
+            <div>
+              <div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--text-muted); margin-bottom:0.4rem;">LIVE GPU MICRO-ARCHITECTURE DIAGRAM</div>
+              <div class="panel" style="padding:0.75rem; margin-bottom:0.75rem; background:var(--bg-code);">
+                <div id="kdbg-silicon-svg"></div>
+              </div>
+              <div class="decision-box" id="kdbg-trace"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 2: COMMIT-BY-COMMIT KERNEL DISSECTOR ==================== -->
+    <section class="chapter" id="commit-dissector">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 02 · Zero-Fluff Commit-by-Commit Log &amp; Diff Inspector</div>
+        <h2>Literally Every Commit: Fluff Stripped, Kernels Named, Diff Lines Mapped to GPU</h2>
+        <p class="chapter-lead">
+          All <strong>173 sequential WARP commits</strong> (<code>28175e1d → 88d526c2</code>) plus flagship cross-architecture <code>faster</code> commits (Ampere <code>glu80</code>, Blackwell <code>pair_fuse256</code>, AF2 softmax guard)—parsed straight from <code>git log -p</code> with agent chatter stripped out.
+          <strong>Click any `+` or `-` line inside any commit’s CUDA diff</strong> to immediately visualize what that exact line does on the GPU diagram on the right!
+        </p>
+
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.65rem; flex-wrap:wrap; margin-bottom:0.9rem;">
+            <div class="btn-group" id="cd-hw-filters">
+              <button class="btn active" data-hw="all">All Hardware</button>
+              <button class="btn" data-hw="TMA">TMA</button>
+              <button class="btn" data-hw="WGMMA">WGMMA</button>
+              <button class="btn rose" data-hw="MBARRIER">MBARRIER</button>
+              <button class="btn amber" data-hw="FP8/E4M3">FP8/E4M3</button>
+              <button class="btn" data-hw="SMEM">SMEM</button>
+              <button class="btn emerald" data-hw="WARP-SHFL">WARP-SHFL</button>
+              <button class="btn amber" data-hw="SFU/EXP2">SFU/EXP2</button>
+              <button class="btn rose" data-hw="GUARD">GUARD</button>
+              <button class="btn" data-hw="REG-BUDGET">REG-BUDGET</button>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+              <select id="cd-file-select" class="btn"></select>
+              <input type="search" id="cd-search" class="search-input" placeholder="Search SHA, C306, kernel (contract4sK, flash90)..." />
+              <button class="btn" id="cd-prev">← Prev</button>
+              <button class="btn amber active" id="cd-next">Next →</button>
+            </div>
+          </div>
+
+          <div id="cd-count" style="font-family:var(--font-mono); font-size:0.76rem; color:var(--text-muted); margin-bottom:0.7rem;"></div>
+
+          <div class="commit-studio">
+            <!-- Left: Chronological Commit List -->
+            <div class="commit-rail" id="cd-list"></div>
+
+            <!-- Middle: Fluff-Free Commit Dossier + Clickable Real CUDA Diff -->
+            <div id="cd-detail"></div>
+
+            <!-- Right: Synchronized Live GPU Silicon Diagram for Selected Diff Line -->
+            <div class="commit-silicon-col">
+              <div style="font-family:var(--font-mono); font-size:0.73rem; color:var(--cyan); margin-bottom:0.4rem;">CLICKED DIFF LINE → GPU HARDWARE UNIT</div>
+              <div class="panel" style="padding:0.65rem; margin-bottom:0.75rem; background:var(--bg-code);">
+                <div id="cd-silicon-svg"></div>
+              </div>
+              <div class="decision-box" id="cd-line-explain"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 3: SPEEDUP JOURNEY & DECISIONS ==================== -->
     <section class="chapter" id="speedup-journey">
       <div class="container">
-        <div class="chapter-kicker">Chapter 01 · The Optimization Trajectory</div>
+        <div class="chapter-kicker">Chapter 03 · The Optimization Trajectory</div>
         <h2>From 1.00× Stock to 3.27×: Step-by-Step Decisions</h2>
         <p class="chapter-lead">
           Every bump on this curve is a real measurement from <code>af3-ob0-speedup-best.csv</code> (640 data points).
@@ -134,7 +229,7 @@
     <!-- ==================== CHAPTER 2: GPU ARCHITECTURE VISUALIZER ==================== -->
     <section class="chapter" id="gpu-arch">
       <div class="container">
-        <div class="chapter-kicker">Chapter 02 · Inside the Silicon</div>
+        <div class="chapter-kicker">Chapter 04 · Inside the Silicon</div>
         <h2>Visualizing the GPU Architecture &amp; Why Kernels Win (or Stall)</h2>
         <p class="chapter-lead">
           Protein structure models (AlphaFold 3 / OpenBind-0 / Boltz-2) are trapped between two walls:
@@ -237,7 +332,7 @@
     <!-- ==================== CHAPTER 3: PRECISION, BITS & SOFTMAX LAB ==================== -->
     <section class="chapter" id="precision-lab">
       <div class="container">
-        <div class="chapter-kicker">Chapter 03 · Inside the Bits</div>
+        <div class="chapter-kicker">Chapter 05 · Inside the Bits</div>
         <h2>Floating-Point Physics: Why FP8 Needs Hadamard, &amp; How <code>kLow = -2048</code> Broke Boltz-2</h2>
         <p class="chapter-lead">
           Going from 16-bit to 8-bit gave an extra ~39% speedup (`2.36× → 3.27×`), but 8-bit floats only have <strong>3 mantissa bits</strong> and max out at <strong>448</strong>.
@@ -317,7 +412,7 @@
     <!-- ==================== CHAPTER 4: BENCHMARK AUDIT & RIGOR ==================== -->
     <section class="chapter" id="length-audit">
       <div class="container">
-        <div class="chapter-kicker">Chapter 04 · Scientific Rigor</div>
+        <div class="chapter-kicker">Chapter 06 · Scientific Rigor</div>
         <h2>When Benchmarks Lie: The Off-Grid Length Audit</h2>
         <p class="chapter-lead">
           One of the most human—and scientifically impressive—chapters of <code>colabfold-agents</code> wasn’t a faster kernel:
@@ -358,7 +453,7 @@
     <!-- ==================== CHAPTER 5: HALL OF TRAPS & LEARNINGS ==================== -->
     <section class="chapter" id="traps-hall">
       <div class="container">
-        <div class="chapter-kicker">Chapter 05 · Institutional Memory</div>
+        <div class="chapter-kicker">Chapter 07 · Institutional Memory</div>
         <h2>Hall of Traps, Deadlocks &amp; Hard-Won CUDA Learnings</h2>
         <p class="chapter-lead">
           Half of elite GPU engineering is knowing what <em>not</em> to do. Here are 14 real bugs, hardware deadlocks, compiler quirks, and silent accuracy regressions distilled from <code>LEARNINGS.md</code>, <code>BENCHMARK.md</code>, and the GitHub discussions so future humans (and agents) don’t step on the same rakes.
@@ -382,7 +477,7 @@
     <!-- ==================== CHAPTER 6: MULTI-GPU, MODELS & 40-AGENT SWARM ==================== -->
     <section class="chapter" id="multi-gpu">
       <div class="container">
-        <div class="chapter-kicker">Chapter 06 · Across Silicon &amp; Across the Swarm</div>
+        <div class="chapter-kicker">Chapter 08 · Across Silicon &amp; Across the Swarm</div>
         <h2>Multi-GPU Reality, 10 Models, &amp; All 177 WARP Changes</h2>
         <p class="chapter-lead">
           Did Hopper tricks generalize? Explore real <code>faster</code> measurements across <strong>6 GPU architectures</strong> and <strong>10 biomolecular models</strong>, then inspect how all <strong>40 participants</strong> collaborated across commits and comments.
@@ -472,6 +567,8 @@
   </footer>
 
   <script src="data.js"></script>
+  <script src="commits-data.js"></script>
+  <script src="code-silicon.js"></script>
   <script src="gpu-viz.js"></script>
   <script src="app.js"></script>
 </body>

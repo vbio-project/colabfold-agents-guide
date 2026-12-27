@@ -1027,12 +1027,216 @@
   }
 
   /* ------------------------------------------------------------------------
+     COMMIT-BY-COMMIT KERNEL DISSECTOR (ALL 176 COMMITS + LIVE SILICON DIFF)
+     ------------------------------------------------------------------------ */
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function initCommitDissector() {
+    const CD = window.COLABFOLD_COMMITS;
+    const SD = window.SiliconDebugger;
+    const listEl = document.getElementById("cd-list");
+    const detailEl = document.getElementById("cd-detail");
+    const countEl = document.getElementById("cd-count");
+    const fileSel = document.getElementById("cd-file-select");
+    const searchEl = document.getElementById("cd-search");
+    const explainEl = document.getElementById("cd-line-explain");
+    if (!CD || !SD || !listEl || !detailEl) return;
+
+    const allCommits = CD.commits || [];
+    // Populate kernel file selector
+    const fileCounts = {};
+    allCommits.forEach((c) => c.files.forEach((f) => {
+      if (f.f.endsWith(".cuh") || f.f.endsWith(".cu")) {
+        fileCounts[f.f] = (fileCounts[f.f] || 0) + 1;
+      }
+    }));
+    const sortedFiles = Object.entries(fileCounts).sort((a, b) => b[1] - a[1]);
+    fileSel.innerHTML = `<option value="all">All CUDA files (${sortedFiles.length})</option>` +
+      sortedFiles.map(([f, n]) => `<option value="${f}">${f} (${n})</option>`).join("");
+    fileSel.value = "all";
+
+    let hwFilter = "all";
+    let filtered = allCommits.slice();
+    // Default to latest dramatic commit (e.g., 88d526c2 or C306) or last commit so user sees real diff immediately
+    let activeSha = allCommits.length ? allCommits[allCommits.length - 4].sha : "";
+
+    function applyFilter() {
+      const fval = fileSel.value;
+      const q = (searchEl.value || "").toLowerCase().trim();
+      filtered = allCommits.filter((c) => {
+        if (hwFilter !== "all" && !c.hw.includes(hwFilter)) return false;
+        if (fval !== "all" && !c.files.some((x) => x.f === fval)) return false;
+        if (q) {
+          const hay = (c.sha + " " + c.rel + " " + c.subj + " " + c.body + " " + c.kernels.join(" ") + " " + c.files.map((x) => x.f).join(" ") + " " + c.who.join(" ")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      countEl.textContent = `Showing ${filtered.length} of ${allCommits.length} commits (${CD.range} + cross-arch highlights). Click any commit, then click any CUDA diff line to trace it on the GPU.`;
+      if (!filtered.some((c) => c.sha === activeSha) && filtered.length) {
+        activeSha = filtered[filtered.length - 1].sha;
+      }
+      renderList();
+      renderDetail();
+    }
+
+    function renderList() {
+      // Display newest-first or chronological? Show chronological (#1 -> #176) with active highlighted!
+      listEl.innerHTML = filtered.map((c) => `
+        <button class="commit-row ${c.sha === activeSha ? "active" : ""}" data-sha="${c.sha}">
+          <div class="commit-row-top">
+            <span>#${String(c.n).padStart(3, "0")} · <strong>${c.sha}</strong>${c.rel ? " · " + c.rel : ""}</span>
+            <span style="color:${c.sp8 ? "var(--amber)" : "var(--text-muted)"}">${c.sp8 ? c.sp8.toFixed(2) + "×" : "+" + c.add + "/-" + c.del}</span>
+          </div>
+          <div class="commit-row-subj">${escapeHtml(c.subj)}</div>
+        </button>
+      `).join("") || `<div style="padding:1rem;color:var(--text-muted);font-size:0.84rem;">No commits match filter.</div>`;
+
+      listEl.querySelectorAll(".commit-row").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeSha = btn.dataset.sha;
+          renderList();
+          renderDetail();
+        });
+      });
+    }
+
+    function inspectDiffLine(lineText, lineEl) {
+      detailEl.querySelectorAll(".diff-line.selected").forEach((x) => x.classList.remove("selected"));
+      if (lineEl) lineEl.classList.add("selected");
+      const info = SD.analyzeCudaLine(lineText);
+      SD.renderSiliconDiagram("cd-silicon-svg", info);
+      explainEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+          <span class="badge ${info.badge}">${info.tag}</span>
+          <span class="mono" style="font-size:0.72rem; color:var(--cyan);">${info.units.join(" → ")}</span>
+        </div>
+        <div class="mono" style="font-size:0.74rem; background:var(--bg-code); padding:0.35rem 0.55rem; border-radius:5px; border:1px solid var(--border); margin-bottom:0.45rem; word-break:break-all;">
+          ${escapeHtml(lineText.trim())}
+        </div>
+        <div class="mono" style="font-size:0.72rem; color:var(--violet); margin-bottom:0.35rem;">${escapeHtml(info.ptx)}</div>
+        <div style="font-size:0.82rem; color:var(--text-muted); line-height:1.5;">${info.what}</div>
+      `;
+    }
+
+    function renderDetail() {
+      const c = filtered.find((x) => x.sha === activeSha);
+      if (!c) {
+        detailEl.innerHTML = `<div class="decision-card">Select a commit to inspect its engineering log and CUDA diff.</div>`;
+        return;
+      }
+
+      const fileChips = c.files.map((f) => `<span class="badge badge-cyan">${escapeHtml(f.f)} <span style="opacity:0.8;">+${f.a}/-${f.d}</span></span>`).join(" ");
+      const kernelChips = c.kernels.length
+        ? c.kernels.map((k) => `<span class="badge badge-violet">${escapeHtml(k)}()</span>`).join(" ")
+        : `<span style="font-size:0.78rem;color:var(--text-muted);">Host / header / config change</span>`;
+      const hwChips = c.hw.map((h) => `<span class="badge badge-amber">${h}</span>`).join(" ");
+
+      let firstInterestingLine = null;
+      const diffHtml = c.diff.length
+        ? c.diff.map((ln, idx) => {
+            if (ln.startsWith("=== ")) {
+              return `<div class="diff-line file"><span class="diff-code">${escapeHtml(ln)}</span></div>`;
+            }
+            if (ln.startsWith("@@ ")) {
+              return `<div class="diff-line hunk"><span class="diff-code">${escapeHtml(ln)}</span></div>`;
+            }
+            const cls = ln.startsWith("+") ? "add" : ln.startsWith("-") ? "del" : "";
+            const analyzed = (cls === "add" || cls === "del") ? SD.analyzeCudaLine(ln) : null;
+            if ((cls === "add" || cls === "del") && !firstInterestingLine && analyzed && analyzed.tag !== "SCALAR / MEM") {
+              firstInterestingLine = { idx, ln };
+            }
+            const pill = analyzed && analyzed.tag !== "SCALAR / MEM" && analyzed.tag !== "CONTROL / DISPATCH"
+              ? `<span class="diff-hw-pill ${analyzed.badge}">${analyzed.tag}</span>`
+              : "";
+            return `<div class="diff-line ${cls}" data-di="${idx}"><span class="diff-code">${escapeHtml(ln)}</span>${pill}</div>`;
+          }).join("")
+        : `<div style="padding:1rem; color:var(--text-muted);">No CUDA/C++ diff lines captured for this commit (non-CUDA or doc/metadata commit).</div>`;
+
+      detailEl.innerHTML = `
+        <div class="decision-card" style="padding:1.15rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <span class="badge badge-cyan">#${c.n} · ${c.sha}</span>
+              ${c.rel ? `<span class="badge badge-amber">${escapeHtml(c.rel)}</span>` : ""}
+              ${c.sp8 ? `<span class="badge badge-emerald">8b: ${c.sp8.toFixed(4)}×</span>` : ""}
+              ${c.sp16 ? `<span class="badge badge-cyan">16b: ${c.sp16.toFixed(4)}×</span>` : ""}
+            </div>
+            <a class="btn" style="padding:0.25rem 0.6rem; font-size:0.75rem;" href="https://github.com/sokrypton/colabfold-cuda/commit/${c.full}" target="_blank" rel="noopener">GitHub Diff ↗</a>
+          </div>
+
+          <h3 style="margin:0 0 0.35rem; font-size:1.08rem; line-height:1.35;">${escapeHtml(c.subj)}</h3>
+          <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.65rem; font-family:var(--font-mono);">
+            ${c.date} UTC · By ${escapeHtml(c.who.join(", "))} · <span style="color:var(--emerald);">+${c.add}</span> / <span style="color:var(--rose);">-${c.del}</span>
+          </div>
+
+          ${c.body ? `<div class="callout" style="margin:0 0 0.75rem; font-size:0.83rem; white-space:pre-line;">${escapeHtml(c.body)}</div>` : ""}
+
+          <div style="margin-bottom:0.55rem;">
+            <div style="font-family:var(--font-mono); font-size:0.7rem; color:var(--text-muted); margin-bottom:0.25rem;">KERNELS / FUNCTIONS TOUCHED</div>
+            <div style="display:flex; gap:0.3rem; flex-wrap:wrap;">${kernelChips}</div>
+          </div>
+
+          <div style="margin-bottom:0.65rem;">
+            <div style="font-family:var(--font-mono); font-size:0.7rem; color:var(--text-muted); margin-bottom:0.25rem;">FILES &amp; GPU HARDWARE TOUCHED</div>
+            <div style="display:flex; gap:0.3rem; flex-wrap:wrap;">${fileChips} ${hwChips}</div>
+          </div>
+
+          <div style="font-family:var(--font-mono); font-size:0.7rem; color:var(--amber); margin-bottom:0.3rem;">REAL CUDA DIFF (CLICK ANY +/- LINE TO TRACE ON GPU DIAGRAM →)</div>
+          <div class="diff-viewer">${diffHtml}</div>
+        </div>
+      `;
+
+      const lineEls = detailEl.querySelectorAll(".diff-line[data-di]");
+      lineEls.forEach((el) => {
+        el.addEventListener("click", () => inspectDiffLine(c.diff[+el.dataset.di], el));
+      });
+
+      // Auto-select first interesting CUDA diff line so the right-hand GPU diagram is immediately alive!
+      if (firstInterestingLine) {
+        const targetEl = detailEl.querySelector(`.diff-line[data-di="${firstInterestingLine.idx}"]`);
+        inspectDiffLine(firstInterestingLine.ln, targetEl);
+      } else {
+        const fallbackLine = c.diff.find((l) => l.startsWith("+") || l.startsWith("-")) || c.subj;
+        inspectDiffLine(fallbackLine, null);
+      }
+    }
+
+    document.querySelectorAll("#cd-hw-filters .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#cd-hw-filters .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        hwFilter = btn.dataset.hw;
+        applyFilter();
+      });
+    });
+    fileSel.addEventListener("change", applyFilter);
+    searchEl.addEventListener("input", applyFilter);
+
+    document.getElementById("cd-prev").addEventListener("click", () => {
+      const i = filtered.findIndex((c) => c.sha === activeSha);
+      if (i > 0) { activeSha = filtered[i - 1].sha; renderList(); renderDetail(); }
+    });
+    document.getElementById("cd-next").addEventListener("click", () => {
+      const i = filtered.findIndex((c) => c.sha === activeSha);
+      if (i >= 0 && i < filtered.length - 1) { activeSha = filtered[i + 1].sha; renderList(); renderDetail(); }
+    });
+
+    applyFilter();
+  }
+
+  /* ------------------------------------------------------------------------
      BOOT
      ------------------------------------------------------------------------ */
   document.addEventListener("DOMContentLoaded", () => {
     initChrome();
     renderHero();
     renderPulseChart();
+
+    if (window.SiliconDebugger) window.SiliconDebugger.initKernelDebugger();
+    initCommitDissector();
 
     renderSpeedupChart("ob0");
     document.querySelectorAll("#speedup-view-btns .btn").forEach((b) => {

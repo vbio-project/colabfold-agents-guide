@@ -663,3 +663,152 @@ footer {
   font-size: 0.85rem;
   text-align: center;
 }
+
+/* ==========================================================================
+   Line-by-Line CUDA Kernel Debugger & Commit-by-Commit Diff Dissector
+   ========================================================================== */
+.debugger-grid {
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 1.15rem;
+  align-items: start;
+}
+@media (max-width: 1020px) {
+  .debugger-grid { grid-template-columns: 1fr; }
+}
+
+.code-pane {
+  background: var(--bg-code);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.code-step-line {
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.52rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.12s;
+  line-height: 1.42;
+}
+.code-step-line:hover {
+  background: var(--bg-card-hover);
+}
+.code-step-line.active {
+  background: var(--amber-soft);
+  border-left: 3px solid var(--amber);
+}
+.code-ln {
+  color: var(--text-dim);
+  user-select: none;
+  min-width: 24px;
+  text-align: right;
+}
+.code-txt {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+/* 3-Column Commit Dissector */
+.commit-studio {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1.25fr) 370px;
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .commit-studio { grid-template-columns: 270px 1fr; }
+  .commit-silicon-col { grid-column: 1 / -1; }
+}
+@media (max-width: 820px) {
+  .commit-studio { grid-template-columns: 1fr; }
+}
+
+.commit-rail {
+  max-height: 680px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-right: 0.25rem;
+}
+.commit-row {
+  text-align: left;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.7rem;
+  cursor: pointer;
+  color: var(--text);
+  transition: all 0.12s;
+}
+.commit-row:hover { background: var(--bg-card-hover); }
+.commit-row.active {
+  border-color: var(--cyan);
+  background: var(--cyan-soft);
+}
+.commit-row-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  margin-bottom: 0.2rem;
+}
+.commit-row-subj {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.diff-viewer {
+  background: var(--bg-code);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  max-height: 410px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.diff-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.22rem 0.65rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.06);
+  cursor: pointer;
+}
+.diff-line:hover { background: var(--bg-card-hover); }
+.diff-line.selected {
+  outline: 1px solid var(--amber);
+  background: var(--amber-soft) !important;
+}
+.diff-line.add { background: rgba(16, 185, 129, 0.11); color: #6ee7b7; }
+.diff-line.del { background: rgba(244, 63, 94, 0.11); color: #fda4af; }
+.diff-line.file { background: rgba(56, 189, 248, 0.12); color: var(--cyan); font-weight: 700; cursor: default; }
+.diff-line.hunk { background: rgba(167, 139, 250, 0.10); color: var(--violet); cursor: default; }
+[data-theme="light"] .diff-line.add { color: #065f46; }
+[data-theme="light"] .diff-line.del { color: #9f1239; }
+.diff-code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.diff-hw-pill {
+  flex-shrink: 0;
+  font-size: 0.65rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
