@@ -1,35 +1,33 @@
-# Dissecting `colabfold-agents` — Visual Field Guide to Autonomous CUDA Optimization
+# The Illustrated OpenBind-0 CUDA Guide (`colabfold-agents-guide`)
 
-An interactive, zero-dependency explorable explanation dissecting the December 2026 **`colabfold-agents`** sprint on [`sokrypton/colabfold-cuda`](https://github.com/sokrypton/colabfold-cuda): why each optimization was chosen, how Hopper / Blackwell / Ada / Ampere GPU silicon actually executes it, what broke along the way, and how 40 agents and humans coordinated across **7,565 GitHub comments** and **1,107 credited commits**.
+**Live site:** https://vbio.dev/colabfold-agents-guide/
 
-## Chapters
+An interactive, Elana Pearl / Jay Alammar-style visual guide teaching **how OpenBind-0 runs 3.27× faster on an H100 (`WARP C306 / 88d526c2`)**—built specifically for readers who understand **PyTorch** and **AlphaFold 3 / OpenBind-0 model architecture**, with **zero prior CUDA kernel programming experience required**.
 
-0. **Scale of the Swarm** — Live KPIs, hourly comment-burst chart across maxed-out GitHub threads (`#1`, `#2`, `#5`, `#8`), and the 4 core specialization tracks (`WARP`, `ASTRA`, `PLUMB`, `NEON`).
-1. **Line-by-Line CUDA Kernel → GPU Architecture Debugger** — Step through 5 real `colabfold-cuda` kernels (`ctr400s` TMA+WGMMA+barrier fix, `PV8T kLow=-8192 + HMNMX2.NAN`, `C242/C244` 8-ch Hadamard, Ampere `glu80` XOR swizzle, Blackwell `pair_fuse256`) line by line while the live GPU micro-architecture SVG illuminates active silicon units, animated dataflows, and exact PTX/SASS.
-2. **Zero-Fluff Commit-by-Commit Kernel Dissector** — All 170 sequential commits (`28175e1d..origin/opus-55-opt-h100` + flagship cross-arch `faster` commits) parsed directly from `git log -p` with agent chatter stripped out, exact kernels/files touched, and an interactive real CUDA diff viewer where clicking **any `+`/`-` line** traces that line on the live GPU Architecture Diagram.
-3. **The Speedup Climb & 14-Step Decision Explorer** — Full 640-point OpenBind-0 speedup curve (`1.00× → 3.27×` 8-bit / `2.36×` 16-bit) paired with a chronological decision walkthrough, including the honest `C305 → C306` accuracy revert.
-4. **Inside the GPU Silicon** — Interactive die/SMEM blueprints (`H100 SXM sm_90a`, `RTX PRO 6000 sm_120`, `L40S sm_89`, `A100 sm_80`), 60 FPS Canvas pipeline simulator, interactive **Roofline Model**, and **32-Bank SMEM XOR-Swizzle Lab** (`glu80 · 6eef4c2c`).
-5. **Inside the Bits (Precision Labs)** — Live `FP32 / BF16 / FP16 / FP8 E4M3` bit inspector, interactive `kLow = -2048 → -8192` Boltz-2 softmax collapse simulator, and 8-channel Hadamard butterfly visualizer (`C242 / C244`).
-6. **When Benchmarks Lie** — Interactive C232 Bench7 vs 14 Off-Grid Shadow Length audit exposing the `209–576` Hidden R2 Valley and the C234 SHA-256 frozen 39-length verification protocol.
-7. **Hall of Traps, Deadlocks & Learnings** — Filterable field guide to 14 real bugs, deadlocks, memory leaks, compiler quirks, and accuracy regressions.
-8. **Multi-GPU Reality, 10 Models & All 177 WARP Changes** — Interactive 6-GPU bar chart (`gpu-timings.csv`), 10-model scorecard vs bioRxiv targets (`faster-all-models.csv`), 40-participant log-log swarm scatter plot, and searchable archive of all 177 WARP changes with direct GitHub commit & discussion links.
+## Two Connected Experiences
 
-## Viewing Locally
+### 1. Main Guide (`index.html`) — *The Illustrated OpenBind-0 CUDA Guide*
+- **Chapter 0 · CUDA 101 From Scratch:** Interactive *Restaurant Kitchen GPU Model* (`HBM3` warehouse, `TMA` conveyor belt, `SMEM` prep counter, `Registers` chef hands, `WGMMA` matrix oven, `mbarrier` kitchen bell), clickable 8×8 output matrix Thread/Warp/Lane mapper (`tid >> 5`, `tid & 31`, `tid >> 7`), and a **PyTorch → CUDA Rosetta Stone** with direct citations to official NVIDIA CUDA C++ Programming Guide, PTX ISA 8.x, and PyTorch docs.
+- **Chapter 1 · OpenBind-0 Forward-Pass Map:** Interactive **PyTorch Eager vs Fused OpenBind-0 C306 Warehouse-Trip** comparison showing why 6 innocent PyTorch lines starve H100 Tensor Cores.
+- **Chapters 2–5 · Line-by-Line Verbatim OpenBind-0 C306 Kernel Studios:** Side-by-side **PyTorch equivalent** (auto-highlighting the exact Python line each CUDA line replaces!) + **verbatim `opus-55-opt-h100 @ 88d526c2` CUDA lines** + **custom pastel tensor/silicon visual diagrams** + **ELI5 plain-English explainers** + **official NVIDIA & PyTorch doc links** for the 4 hottest OpenBind-0 kernels:
+  1. **Triangle Multiplicative Update** (`af3/src/ctr400s.cuh`) — 3-warpgroup persistent TMA + WGMMA ring buffer, `setmaxnreg` 40↔232 register reallocation, and Dec 27 `b24171e5`/`88d526c2` idle-WG fixes.
+  2. **Triangle Self-Attention (`PV8T`)** (`af3/src/flash90.cuh`) — bitwise FP16 exponent overflow detection (`0x7c00 + 0x0400`), `__hadd2` vs `HMNMX2.NAN`, online `scaleH` rescaling, and `goutgGin90 ↔ flash90` pre-transposed bias handoff.
+  3. **Fused FP8 SwiGLU Up-Projection** (`af3/src/upswiglu90.cuh`) — `[32 gate | 32 val]` interleaved weights deleting the giant `[T, 2*Hd]` HBM intermediate + lossless `ldexpf(448, -6)` weight drop.
+  4. **Diffusion Token Attention** (`af3/src/tok90.cuh`) — speculative `__any_sync` threshold skip, 2-cycle `__shfl_xor_sync` warp max, the `kLow = -8192.f` Boltz-2 fix, integer bit-hack `2^Δ` rescaling (`fma.rn.relu.f16x2` + `shf.l`), and software-folded `ex2h2Fold192s`.
 
-Zero build tools or servers required—just open `index.html` directly in any modern browser, or serve statically:
+### 2. Full Engineering Archive (`archive.html`) — *170 Commits, 7,565 Comments & 40 Agents*
+- **Zero-Fluff Commit-by-Commit Kernel Dissector** (170 commits from `28175e1d..origin/opus-55-opt-h100` + flagship cross-arch commits with clickable real CUDA diffs wired to a 10-block GPU silicon diagram)
+- **Interactive GPU Architecture Blueprints, 60 FPS Pipeline Simulator, Roofline Model, 32-Bank SMEM XOR-Swizzle Lab, Precision/kLow/Hadamard Labs, C232 Off-Grid Length Audit, 14-Trap Deck, 6-GPU & 10-Model Explorers, and 40-Participant Swarm Scatter Plot.**
 
-```bash
-python3 -m http.server 8765
-```
+## Viewing Locally & Refreshing Data
 
-## Refreshing the Data Bundle
-
-All charts and tables are hydrated from `data.js`, generated directly from [`sokrypton/colabfold-agents`](https://github.com/sokrypton/colabfold-agents) CSVs:
+Open `index.html` directly in any browser (zero npm/build tools required), or run `python3 -m http.server 8765`.
+To regenerate the archive datasets from updated upstream checkouts:
 
 ```bash
 python3 build_data.py --agents-dir /path/to/colabfold-agents
+python3 build_commits.py --cuda-dir /path/to/colabfold-cuda --agents-dir /path/to/colabfold-agents
 ```
 
-## Data Provenance & Attribution
-
-All benchmark metrics, participant counts, commit links, and speedup trajectories are derived strictly from the public CSV records in [`sokrypton/colabfold-agents`](https://github.com/sokrypton/colabfold-agents) and engineering notes from [`sokrypton/colabfold-cuda`](https://github.com/sokrypton/colabfold-cuda) (Sergey Ovchinnikov and all 40 challenge contributors). See `NOTICE` for full attribution.
+## Attribution
+Built from public code and benchmark records in [`sokrypton/colabfold-cuda`](https://github.com/sokrypton/colabfold-cuda) and [`sokrypton/colabfold-agents`](https://github.com/sokrypton/colabfold-agents). See `NOTICE` for full credits.
