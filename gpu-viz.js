@@ -942,18 +942,296 @@
   }
 
   /* ------------------------------------------------------------------------
+     6. INTERACTIVE ROOFLINE MODEL (SYNCS WITH SELECTED GPU)
+     ------------------------------------------------------------------------ */
+  const ROOFLINE_PEAKS = {
+    h100: { name: "H100 SXM", bw: 3.35, fp16: 989, fp8: 1979, fp32: 67, col: "#a78bfa" },
+    rtxpro: { name: "RTX PRO 6000", bw: 1.792, fp16: 500, fp8: 1000, fp32: 120, col: "#38bdf8" },
+    l40s: { name: "L40S", bw: 0.864, fp16: 362, fp8: 733, fp32: 91, col: "#f59e0b" },
+    a100: { name: "A100 SXM", bw: 2.039, fp16: 312, fp8: 624, fp32: 19.5, col: "#10b981", fp8Label: "INT8" }
+  };
+
+  // Conceptual trajectories grounded in real colabfold-cuda optimizations
+  const ROOFLINE_KERNELS = [
+    {
+      name: "TriOut→TriIn Fusion",
+      short: "TriFuse",
+      col: "#10b981",
+      beforeAI: 18, beforePctRoof: 0.58,
+      afterAI: 95, afterPctRoof: 0.82, afterTier: "fp16",
+      why: "Fusing pair_fuse256 / goutgGin90 eliminates 1.39 GB HBM round-trips, multiplying Arithmetic Intensity ~5× so the kernel climbs up the bandwidth wall."
+    },
+    {
+      name: "Weight-Resident SwiGLU",
+      short: "WRes-GLU",
+      col: "#f59e0b",
+      beforeAI: 32, beforePctRoof: 0.65,
+      afterAI: 240, afterPctRoof: 0.72, afterTier: "fp8",
+      why: "Pinning FP8 weights in SMEM across 192-row strips (glu90res / mix_wres192) stops HBM weight re-fetches and pushes past the FP16 ceiling onto FP8 Tensor Cores."
+    },
+    {
+      name: "Flash TriAttn (PV8T)",
+      short: "PV8T",
+      col: "#a78bfa",
+      beforeAI: 55, beforePctRoof: 0.62,
+      afterAI: 310, afterPctRoof: 0.68, afterTier: "fp8",
+      why: "Online softmax keeps Q·Kᵀ on-chip while E4M3 P·Vᵀ + folded exp2 taps the 2× FP8 Tensor Core ceiling."
+    },
+    {
+      name: "16-bit Compressed Storage",
+      short: "C293 q8e4",
+      col: "#38bdf8",
+      beforeAI: 44, beforePctRoof: 0.68,
+      afterAI: 115, afterPctRoof: 0.85, afterTier: "fp16",
+      why: "C293/C296 store queries in E4M3 and decode in registers before FP16 WGMMA—halving memory bytes (2× AI) while staying on the 16-bit math roof!"
+    },
+    {
+      name: "Boltz-2 kLow Fix (PR #87)",
+      short: "kLowFix",
+      col: "#f43f5e",
+      beforeAI: 80, beforePctRoof: 0.40, beforeForceFp32: true,
+      afterAI: 260, afterPctRoof: 0.66, afterTier: "fp8",
+      why: "kLow = -2048 forced 21/21 full-fold FP32 retries (crashing down to the FP32 floor!). Raising kLow to -8192 restored full FP8 Tensor Core execution (+2.26×)."
+    }
+  ];
+
+  let currentRoofGpu = "h100";
+  let rooflineState = "both";
+
+  function renderRoofline(gpuKey) {
+    currentRoofGpu = gpuKey || currentRoofGpu;
+    const el = document.getElementById("roofline-svg");
+    const cap = document.getElementById("roofline-caption");
+    if (!el || !cap) return;
+
+    const r = ROOFLINE_PEAKS[currentRoofGpu] || ROOFLINE_PEAKS.h100;
+    const W = 560, H = 315, padL = 54, padR = 22, padT = 22, padB = 40;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+
+    const minAI = 4, maxAI = 1024; // log2: 2 .. 10
+    const minTF = 10, maxTF = 2600; // log10: 1 .. 3.415
+    const xOf = (ai) => padL + ((Math.log2(ai) - Math.log2(minAI)) / (Math.log2(maxAI) - Math.log2(minAI))) * plotW;
+    const yOf = (tf) => padT + plotH - ((Math.log10(tf) - Math.log10(minTF)) / (Math.log10(maxTF) - Math.log10(minTF))) * plotH;
+
+    const roofAt = (ai, ceiling) => Math.min(ceiling, r.bw * ai);
+
+    // Build polyline for a given ceiling
+    function roofPath(ceiling) {
+      const ridge = ceiling / r.bw;
+      const pts = [];
+      [minAI, Math.min(maxAI, Math.max(minAI, ridge)), maxAI].forEach((ai) => {
+        const yv = Math.max(minTF, Math.min(maxTF, roofAt(ai, ceiling)));
+        pts.push(`${xOf(ai).toFixed(1)},${yOf(yv).toFixed(1)}`);
+      });
+      return "M" + pts.join(" L");
+    }
+
+    // Gridlines
+    let grid = "";
+    [8, 32, 128, 512].forEach((ai) => {
+      const x = xOf(ai);
+      grid += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="var(--border)"/>
+               <text x="${x.toFixed(1)}" y="${H - 20}" text-anchor="middle" fill="var(--text-muted)" font-size="9.5" font-family="var(--font-mono)">${ai}</text>`;
+    });
+    [20, 100, 500, 2000].forEach((tf) => {
+      const y = yOf(tf);
+      grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)"/>
+               <text x="${padL - 7}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--text-muted)" font-size="9.5" font-family="var(--font-mono)">${tf}</text>`;
+    });
+
+    const ridge16 = r.fp16 / r.bw;
+    const ridge8 = r.fp8 / r.bw;
+
+    // Kernel trajectories
+    let kernelsSvg = "";
+    ROOFLINE_KERNELS.forEach((k, idx) => {
+      const bCeil = k.beforeForceFp32 ? r.fp32 : r.fp16;
+      const bTF = Math.max(minTF * 1.15, roofAt(k.beforeAI, bCeil) * k.beforePctRoof);
+      const aCeil = k.afterTier === "fp8" ? r.fp8 : r.fp16;
+      const aTF = Math.max(minTF * 1.2, roofAt(k.afterAI, aCeil) * k.afterPctRoof);
+
+      const x1 = xOf(k.beforeAI), y1 = yOf(bTF);
+      const x2 = xOf(k.afterAI), y2 = yOf(aTF);
+
+      if (rooflineState === "both") {
+        kernelsSvg += `
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${k.col}" stroke-width="2" stroke-dasharray="4,3" opacity="0.8"/>
+          <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4.5" fill="var(--bg)" stroke="${k.col}" stroke-width="2" data-rk="${idx}" style="cursor:pointer;"/>
+        `;
+      }
+      kernelsSvg += `
+        <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="6" fill="${k.col}" stroke="#0a0e17" stroke-width="1.8" data-rk="${idx}" style="cursor:pointer;"/>
+        <text x="${(x2 + (idx === 2 ? -8 : 0)).toFixed(1)}" y="${(y2 - 9).toFixed(1)}" text-anchor="middle" fill="${k.col}" font-size="9.2" font-weight="700" font-family="var(--font-mono)">${k.short}</text>
+      `;
+    });
+
+    el.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}">
+        ${grid}
+        <!-- Ridge zone divider -->
+        <line x1="${xOf(ridge16).toFixed(1)}" y1="${padT}" x2="${xOf(ridge16).toFixed(1)}" y2="${padT + plotH}" stroke="rgba(56,189,248,0.28)" stroke-dasharray="3,3"/>
+        <text x="${padL + 10}" y="${padT + 14}" fill="var(--text-muted)" font-size="9.2" font-family="var(--font-mono)">← MEMORY-BOUND (${r.bw.toFixed(2)} TB/s)</text>
+        <text x="${W - padR - 4}" y="${padT + 14}" text-anchor="end" fill="var(--text-muted)" font-size="9.2" font-family="var(--font-mono)">COMPUTE-BOUND →</text>
+
+        <!-- Ceilings -->
+        <path d="${roofPath(r.fp8)}" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
+        <path d="${roofPath(r.fp16)}" fill="none" stroke="#38bdf8" stroke-width="2"/>
+        <path d="${roofPath(r.fp32)}" fill="none" stroke="#64748b" stroke-width="1.4" stroke-dasharray="3,3"/>
+
+        <text x="${W - padR - 4}" y="${(yOf(r.fp8) - 5).toFixed(1)}" text-anchor="end" fill="#f59e0b" font-size="9.2" font-weight="700" font-family="var(--font-mono)">${r.fp8Label || "FP8"} ${r.fp8} TF</text>
+        <text x="${W - padR - 4}" y="${(yOf(r.fp16) - 5).toFixed(1)}" text-anchor="end" fill="#38bdf8" font-size="9.2" font-weight="700" font-family="var(--font-mono)">FP16 ${r.fp16} TF</text>
+        <text x="${W - padR - 4}" y="${(yOf(r.fp32) - 4).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="8.8" font-family="var(--font-mono)">FP32 ${r.fp32} TF</text>
+
+        ${kernelsSvg}
+        <text x="${W / 2}" y="${H - 4}" text-anchor="middle" fill="var(--text-muted)" font-size="9.8">Arithmetic Intensity (FLOPs / Byte, log₂) · ○ Before  ● After</text>
+        <text x="14" y="${H / 2}" text-anchor="middle" fill="var(--text-muted)" font-size="9.8" transform="rotate(-90 14 ${H / 2})">TFLOPS (log₁₀)</text>
+      </svg>
+    `;
+
+    cap.innerHTML = `<strong>${r.name} Ridge Points:</strong> FP16 becomes compute-bound at <strong>${Math.round(ridge16)} FLOPs/Byte</strong>; ${r.fp8Label || "FP8"} needs <strong>${Math.round(ridge8)} FLOPs/Byte</strong>. Click any kernel dot above to see how <code>colabfold-cuda</code> moved it!`;
+
+    el.querySelectorAll("circle[data-rk]").forEach((c) => {
+      c.addEventListener("click", () => {
+        const k = ROOFLINE_KERNELS[+c.dataset.rk];
+        cap.innerHTML = `<strong style="color:${k.col}">${k.name}:</strong> ${k.why}`;
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     7. SMEM 32-BANK CONFLICT & XOR-SWIZZLE LAB (glu80 · 6eef4c2c)
+     ------------------------------------------------------------------------ */
+  function initSwizzleLab() {
+    const svgEl = document.getElementById("swizzle-svg");
+    const cap = document.getElementById("swizzle-caption");
+    if (!svgEl || !cap) return;
+
+    let swzMode = "naive"; // naive | pad | xor
+    let selectedCol = 0; // 0..7 (each col is an 8-half = 16B / 4-bank chunk; show 8 rows × 8 chunks)
+
+    function bankOf(row, col) {
+      // Model 8 rows × 8 16B chunks (each chunk = 4 banks of 4B; display starting bank 0..31 mod 32)
+      if (swzMode === "naive") {
+        // Row stride = 32 banks (64 halfs) -> same column in every row hits the EXACT SAME bank!
+        return (row * 32 + col * 4) % 32;
+      } else if (swzMode === "pad") {
+        // +8 half padding (+4 banks per row): shifts by +4 banks each row -> 0 conflicts across 8 rows, but wastes 25% SMEM!
+        return (row * 36 + col * 4) % 32;
+      } else {
+        // glu80 XOR swizzle: col' = col ^ row (on 3-bit chunk index -> 0 conflicts, ZERO extra bytes!)
+        const physCol = col ^ (row & 7);
+        return (row * 32 + physCol * 4) % 32;
+      }
+    }
+
+    function render() {
+      const W = 540, H = 278;
+      const cellW = 54, cellH = 24, gap = 4, offX = 56, offY = 36;
+      const colBanks = [];
+      for (let r = 0; r < 8; r++) colBanks.push(bankOf(r, selectedCol));
+      const uniqueBanks = new Set(colBanks).size;
+      const conflictWay = Math.round(8 / uniqueBanks);
+
+      let header = "";
+      for (let c = 0; c < 8; c++) {
+        const x = offX + c * (cellW + gap);
+        const active = c === selectedCol;
+        header += `<rect x="${x}" y="8" width="${cellW}" height="20" rx="4" fill="${active ? "rgba(56,189,248,0.25)" : "transparent"}" stroke="${active ? "#38bdf8" : "var(--border)"}" style="cursor:pointer;" data-col="${c}"/>
+                   <text x="${x + cellW / 2}" y="22" text-anchor="middle" fill="${active ? "#38bdf8" : "var(--text-muted)"}" font-size="9.5" font-weight="700" font-family="var(--font-mono)" style="cursor:pointer;" data-col="${c}">col ${c}</text>`;
+      }
+
+      let cells = "";
+      for (let r = 0; r < 8; r++) {
+        const y = offY + r * (cellH + gap);
+        cells += `<text x="${offX - 8}" y="${y + 16}" text-anchor="end" fill="var(--text-muted)" font-size="9.5" font-family="var(--font-mono)">row ${r}</text>`;
+        for (let c = 0; c < 8; c++) {
+          const x = offX + c * (cellW + gap);
+          const b = bankOf(r, c);
+          const isSel = c === selectedCol;
+          let fill = "rgba(148,163,184,0.08)";
+          let stroke = "var(--border)";
+          let tCol = "var(--text-muted)";
+          if (isSel) {
+            if (conflictWay > 1) {
+              fill = "rgba(244,63,94,0.32)"; stroke = "#f43f5e"; tCol = "#f43f5e";
+            } else if (swzMode === "pad") {
+              fill = "rgba(245,158,11,0.26)"; stroke = "#f59e0b"; tCol = "#f59e0b";
+            } else {
+              fill = "rgba(16,185,129,0.28)"; stroke = "#10b981"; tCol = "#10b981";
+            }
+          }
+          cells += `
+            <rect x="${x}" y="${y}" width="${cellW}" height="${cellH}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.8 : 1}" style="cursor:pointer;" data-col="${c}"/>
+            <text x="${x + cellW / 2}" y="${y + 15.5}" text-anchor="middle" fill="${tCol}" font-size="9.5" font-weight="${isSel ? "700" : "500"}" font-family="var(--font-mono)" style="cursor:pointer;" data-col="${c}">B${b}..${b + 3}</text>
+          `;
+        }
+      }
+
+      const stageBadge = swzMode === "pad" ? "80 KB → only 4 cp.async stages (padding overhead!)" : swzMode === "xor" ? "80 KB → 5 full cp.async stages · 0 extra bytes!" : "80 KB → serialized 8-way bank replay stall!";
+
+      svgEl.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}">
+          ${header}
+          ${cells}
+          <text x="${offX}" y="${H - 8}" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">Col ${selectedCol} bank load: <tspan fill="${conflictWay > 1 ? "#f43f5e" : "#10b981"}" font-weight="700">${conflictWay}-way (${uniqueBanks}/8 unique bank groups)</tspan> · ${stageBadge}</text>
+        </svg>
+      `;
+
+      svgEl.querySelectorAll("[data-col]").forEach((el) => {
+        el.addEventListener("click", () => {
+          selectedCol = +el.dataset.col;
+          render();
+        });
+      });
+
+      if (swzMode === "naive") {
+        cap.className = "callout rose";
+        cap.innerHTML = `<strong>🚨 8-Way Bank Conflict!</strong> Every row of <code>col ${selectedCol}</code> lands on the exact same SMEM banks (<code>B${colBanks[0]}..${colBanks[0] + 3}</code>). The warp's <code>ldmatrix</code> stalls for <strong>8 serialized cycles</strong> instead of 1!`;
+      } else if (swzMode === "pad") {
+        cap.className = "callout amber";
+        cap.innerHTML = `<strong>Works, But Wastes Precious SMEM:</strong> Adding <code>LDS = BK + 8</code> padding spreads banks cleanly (1 cycle!), <em>but</em> inflates each tile by +25%—evicting the 5th <code>cp.async</code> pipeline stage out of Ampere/Ada's 80 KB SMEM budget.`;
+      } else {
+        cap.className = "callout emerald";
+        cap.innerHTML = `<strong>✓ <code>glu80</code> XOR Swizzle (<code>6eef4c2c</code>):</strong> Mapping <code>col' = col ^ row</code> spreads all 8 rows across <strong>8 distinct bank groups (0 conflicts!)</strong> with <strong>0 padding bytes</strong>—fitting all <strong>5 async stages in 80 KB</strong> (−4.5% Mol-1 on A100, bit-exact)!`;
+      }
+    }
+
+    document.querySelectorAll("#swizzle-mode-btns .btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#swizzle-mode-btns .btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        swzMode = b.dataset.swz;
+        render();
+      });
+    });
+    render();
+  }
+
+  /* ------------------------------------------------------------------------
      INITIALIZE ALL GPU VISUALIZERS
      ------------------------------------------------------------------------ */
   window.initGpuVisualizers = function () {
     renderGpuArch("h100");
+    renderRoofline("h100");
     document.querySelectorAll("#gpu-arch-btns .btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("#gpu-arch-btns .btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         renderGpuArch(btn.dataset.gpu);
+        renderRoofline(btn.dataset.gpu);
       });
     });
 
+    document.querySelectorAll("#roofline-toggle-btns .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#roofline-toggle-btns .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        rooflineState = btn.dataset.state;
+        renderRoofline(currentRoofGpu);
+      });
+    });
+
+    initSwizzleLab();
     initPipelineSim();
     initPrecisionLab();
     initKlowLab();
