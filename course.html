@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1-Day H100 SXM CUDA Course — From Zero to Reading &amp; Steering Hopper Kernels</title>
+  <link rel="stylesheet" href="illustrated.css" />
+</head>
+<body>
+  <div id="read-progress"></div>
+
+  <!-- Sticky Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <span>1-Day H100 SXM CUDA Course</span>
+        <span class="brand-pill">Hopper sm_90a · 9 Hours</span>
+      </a>
+      <nav class="nav-links" id="nav-links">
+        <a href="#h100-hierarchy">1. H100 Hierarchy</a>
+        <a href="#roofline-lab">2. Roofline</a>
+        <a href="#module-1">Hr 1–2</a>
+        <a href="#module-2">Hr 3–4</a>
+        <a href="#module-3">Hr 5–7</a>
+        <a href="#module-4">Hr 8–9</a>
+        <a href="#docs-hub">CUDA Docs</a>
+        <a href="index.html">Illustrated Guide</a>
+        <a href="archive.html" class="nav-archive">Archive →</a>
+      </nav>
+      <div style="display:flex; align-items:center; gap:0.45rem;">
+        <span class="pill pill-emerald" id="progress-pill" title="Check off milestones as you complete the 1-day sprint">0 / 8 Done</span>
+        <button class="theme-btn" id="theme-toggle">☾ Dark Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ==================== HERO ==================== -->
+    <section class="hero">
+      <div class="wrap">
+        <span class="kicker">Hands-On 1-Day Crash Course · NVIDIA H100 SXM5 (sm_90a) · CUDA 12.x / 13.0</span>
+        <h1>Learn Hopper CUDA in <em>One Focused Day</em> — and Steer 40 Agents Like an Architect</h1>
+        <p class="hero-lead">
+          You don’t need five years of raw PTX to add massive leverage to biomolecular GPU engines (<code>vProt</code>, <code>colabfold-cuda</code>, AlphaFold 3 / OpenBind-0).
+          The highest-ROI 20% of CUDA — <strong>H100 SXM5 hardware hierarchy</strong>, <strong>roofline byte math</strong>, <strong>warp reductions &amp; online softmax</strong>, <strong>matmul/WGMMA tiling</strong>, and <strong><code>nsys</code>/<code>ncu</code> profiling</strong> — gives you 80%+ of the architectural steering power in <strong>9 hands-on hours</strong>.
+        </p>
+
+        <div class="btn-row">
+          <a href="#h100-hierarchy" class="btn active">Start: H100 SXM Hardware Hierarchy →</a>
+          <a href="#module-1" class="btn amber">Jump to Hour 1 Lab (.cu)</a>
+          <a href="#docs-hub" class="btn emerald">Up-to-Date Official CUDA Docs Hub</a>
+          <a href="index.html" class="btn">Read Verbatim C306 Kernels ↗</a>
+        </div>
+
+        <!-- H100 SXM5 Vital Specs Strip -->
+        <div class="stat-strip" style="margin-top:1.75rem;">
+          <div class="stat-tile">
+            <span class="stat-k">SMs / GPCs (H100 SXM5)</span>
+            <span class="stat-v">132 SMs · 8 GPCs</span>
+            <span class="stat-s">66 TPCs · 700 W TDP · <code>sm_90a</code></span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-k">HBM3 Memory &amp; L2</span>
+            <span class="stat-v">80 GB · 3.35 TB/s</span>
+            <span class="stat-s">50 MB L2 · 5120-bit HBM3 bus</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-k">On-Chip SM Memory</span>
+            <span class="stat-v">256 KB Reg + 228 KB SMEM</span>
+            <span class="stat-s">Per SM · 32 SMEM banks · TMA + DSMEM</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-k">Dense Peak Compute</span>
+            <span class="stat-v">1,979 / 989 / 67 TF</span>
+            <span class="stat-s">FP8 TC / BF16 TC / FP32 CUDA</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 1: H100 SXM5 HARDWARE HIERARCHY ==================== -->
+    <section class="chapter" id="h100-hierarchy">
+      <div class="wrap">
+        <span class="kicker">Foundation · Exact NVIDIA Hopper GH100 Silicon Anatomy</span>
+        <h2>The 6-Tier H100 SXM5 Hardware Hierarchy (And Why Every Tier Matters)</h2>
+        <p class="chapter-lead">
+          Every CUDA performance cliff — occupancy drops, register spills, bank conflicts, barrier deadlocks, and starved Tensor Cores — comes from violating one of the six physical layers below.
+          <strong>Click any tier</strong> in the nested silicon diagram (or the selector pills) to inspect exact H100 SXM5 specs, software-to-hardware mapping, real OpenBind-0 / AF2 usage, and direct links to official NVIDIA documentation.
+        </p>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Interactive Hopper GH100 (`sm_90a`) 6-Tier Hierarchy Explorer</h3>
+              <p class="card-sub">Follow data from the 80 GB HBM3 warehouse all the way down to a single thread’s 255 × 32-bit registers — including Hopper’s two brand-new tiers: <strong>Thread Block Clusters (DSMEM)</strong> and <strong>Warpgroups (128 threads)</strong>.</p>
+            </div>
+            <div class="btn-row" id="tier-btns">
+              <button class="btn active" data-tier="die">1. Chip / HBM3 / L2</button>
+              <button class="btn" data-tier="cluster">2. GPC &amp; Cluster (New!)</button>
+              <button class="btn" data-tier="sm">3. SM / SMEM / TMA</button>
+              <button class="btn" data-tier="wg">4. Warpgroup (128T · New!)</button>
+              <button class="btn" data-tier="warp">5. Warp (32T · SFU)</button>
+              <button class="btn" data-tier="thread">6. Thread &amp; Registers</button>
+            </div>
+          </div>
+
+          <div class="grid-2" style="align-items:start;">
+            <div class="diagram-frame" style="margin-bottom:0;">
+              <div id="hierarchy-svg"></div>
+            </div>
+            <div id="hierarchy-detail"></div>
+          </div>
+        </div>
+
+        <!-- Hardware <-> Software Mapping Quick Table -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">CUDA Software Hierarchy ↔ H100 SXM5 Physical Silicon Mapping</h3>
+              <p class="card-sub">Bookmark this table: when you launch <code>kernel&lt;&lt;&lt;grid, block, smem&gt;&gt;&gt;</code> on H100, here is the exact hardware that executes each scope.</p>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="rosetta">
+              <thead>
+                <tr>
+                  <th>CUDA Software Scope</th>
+                  <th>Physical H100 Hardware</th>
+                  <th>Memory Tier &amp; Speed</th>
+                  <th>Sync Primitive</th>
+                  <th>Official NVIDIA Doc</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Grid</strong> (entire kernel launch)</td>
+                  <td>Full <strong>GH100 Die</strong> (132 SMs across 8 GPCs)</td>
+                  <td><strong>HBM3</strong> 80 GB @ <code>3.35 TB/s</code> (~300 cyc) + <strong>L2</strong> 50 MB</td>
+                  <td>Kernel boundary / CUDA Graph / <code>cooperative_groups::grid_group</code></td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#programming-model" target="_blank" rel="noopener">CUDA Guide §Programming Model ↗</a></td>
+                </tr>
+                <tr>
+                  <td><strong>Thread Block Cluster</strong> <em>(Hopper!)</em></td>
+                  <td><strong>1 GPC</strong> (up to 8 portable / 16 non-portable CTAs)</td>
+                  <td><strong>Distributed SMEM (DSMEM)</strong> across SMs + TMA Multicast</td>
+                  <td><code>cluster.sync()</code> / <code>barrier.cluster.arrive/wait</code></td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#thread-block-clusters" target="_blank" rel="noopener">CUDA Guide §Thread Block Clusters ↗</a></td>
+                </tr>
+                <tr>
+                  <td><strong>Thread Block (CTA)</strong> (e.g. 384T)</td>
+                  <td><strong>1 SM</strong> (max 32 CTAs &amp; 2,048 threads / SM)</td>
+                  <td><strong>SMEM / L1</strong> 256 KB unified (up to <code>228 KB</code> SMEM, ~30 cyc)</td>
+                  <td><code>__syncthreads()</code> / <code>mbarrier</code> in SMEM</td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#compute-capability-9-x" target="_blank" rel="noopener">CUDA Guide §Compute Cap 9.0 ↗</a></td>
+                </tr>
+                <tr>
+                  <td><strong>Warpgroup</strong> (4 warps = 128T) <em>(Hopper!)</em></td>
+                  <td><strong>All 4 SM Sub-Partitions</strong> cooperating</td>
+                  <td><strong>4th-Gen Tensor Core</strong> (`wgmma`) reads SMEM/Regs directly</td>
+                  <td><code>wgmma.commit_group</code> / <code>wgmma.wait_group</code> / <code>setmaxnreg</code></td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions" target="_blank" rel="noopener">PTX ISA §wgmma ↗</a></td>
+                </tr>
+                <tr>
+                  <td><strong>Warp</strong> (32 contiguous threads)</td>
+                  <td><strong>1 SM Sub-Partition</strong> (Warp Scheduler + 16 SFUs/SM)</td>
+                  <td>Register-to-register cross-lane exchange (zero SMEM)</td>
+                  <td><code>__syncwarp()</code> / <code>__shfl_xor_sync</code> / <code>__any_sync</code></td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#warp-shuffle-functions" target="_blank" rel="noopener">CUDA Guide §Warp Shuffle ↗</a></td>
+                </tr>
+                <tr>
+                  <td><strong>Thread</strong> (single scalar lane)</td>
+                  <td><strong>CUDA Core / Register Slice</strong></td>
+                  <td><strong>Register File</strong> 256 KB / SM (max <code>255 × 32-bit</code> regs/thread, 1 cyc)</td>
+                  <td>Program order (watch register spills → Local Mem!)</td>
+                  <td><a class="doc-chip" href="https://docs.nvidia.com/cuda/hopper-tuning-guide/index.html" target="_blank" rel="noopener">Hopper Tuning Guide ↗</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 2: LIVE H100 SXM5 ROOFLINE LAB ==================== -->
+    <section class="chapter" id="roofline-lab">
+      <div class="wrap">
+        <span class="kicker">Core Superpower · Back-of-the-Envelope Roofline Math</span>
+        <h2>Interactive H100 SXM5 Roofline &amp; Byte-Math Calculator</h2>
+        <p class="chapter-lead">
+          Before writing a single line of CUDA — or before letting an agent burn 2 hours micro-tuning a kernel — compute two numbers: <strong>bytes moved from HBM3</strong> and <strong>FLOPs executed</strong>.
+          Their ratio is <strong>Arithmetic Intensity (<code>AI = FLOPs / Bytes</code>)</strong>. On H100 SXM5, the ridge points are <code>20</code> (FP32 CUDA), <code>295</code> (BF16 Tensor Core), and <strong><code>591 FLOP/byte</code> (FP8 Tensor Core)</strong>.
+          Anything to the left of the ridge point is <strong>memory-bandwidth bound</strong> — faster math literally cannot help unless you fuse!
+        </p>
+
+        <div class="card">
+          <div class="grid-2" style="align-items:start;">
+            <div>
+              <div class="slider-row">
+                <label for="rf-op"><strong>Biomolecular / LLM Operation</strong></label>
+                <select id="rf-op" class="course-select">
+                  <option value="rmsnorm">LayerNorm / RMSNorm + Residual (Elementwise)</option>
+                  <option value="softmax">Triangle Row Softmax (Online vs 3-Pass)</option>
+                  <option value="trimul" selected>Pairformer TriMul Contraction (C=128, O(N³))</option>
+                  <option value="widepair">Wide-Pair Attention / SwiGLU (C=256 Protenix-2)</option>
+                  <option value="gemm">Dense GEMM / Diffusion Linear (M=5N, K=768, N=3072)</option>
+                </select>
+              </div>
+              <div class="slider-row">
+                <label for="rf-n"><strong>Sequence Length <code>N</code>: <span id="rf-n-val">800</span> tokens</strong></label>
+                <input type="range" id="rf-n" min="200" max="2000" step="100" value="800" />
+              </div>
+              <div class="slider-row">
+                <label><strong>Compute Precision</strong></label>
+                <div class="btn-row" id="rf-prec-btns">
+                  <button class="btn" data-prec="fp32">FP32 CUDA (67 TF)</button>
+                  <button class="btn active" data-prec="bf16">BF16 TC (989 TF)</button>
+                  <button class="btn amber" data-prec="fp8">FP8 TC (1,979 TF)</button>
+                </div>
+              </div>
+              <div class="slider-row">
+                <label for="rf-fuse"><strong>Kernel Fusion Factor: <span id="rf-fuse-val">1×</span></strong> <span style="color:var(--text-muted); font-size:0.84rem;">(eliminates intermediate HBM reads/writes)</span></label>
+                <input type="range" id="rf-fuse" min="1" max="5" step="1" value="1" />
+              </div>
+              <div id="rf-readout" class="eli5-box blue" style="margin-top:0.85rem;"></div>
+            </div>
+            <div class="diagram-frame" style="margin-bottom:0;">
+              <div id="roofline-svg"></div>
+            </div>
+          </div>
+          <div class="doc-links">
+            <a class="doc-chip" href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#roofline-charts" target="_blank" rel="noopener">Nsight Compute: Roofline Charts ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#assess-parallelize-optimize-deploy" target="_blank" rel="noopener">CUDA Best Practices: APOD ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/hopper-tuning-guide/index.html#memory-throughput" target="_blank" rel="noopener">Hopper Tuning Guide: Memory Throughput ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODULE 1: HOURS 1-2 ==================== -->
+    <section class="chapter" id="module-1">
+      <div class="wrap">
+        <span class="kicker">Module 1 · Hours 1–2 · Memory Hierarchy, Coalescing &amp; Fusion</span>
+        <h2>Write Your First 80%-Peak HBM3 Kernel: Fused Residual + RMSNorm</h2>
+        <p class="chapter-lead">
+          In naive PyTorch, <code>y = rmsnorm(x + res)</code> launches two kernels and makes <strong>four HBM3 trips</strong> (read <code>x</code>, read <code>res</code>, write <code>tmp</code>, read <code>tmp</code>, write <code>y</code>).
+          Fusing them with vectorized 128-bit loads (<code>float4</code> / <code>uint4</code>) cuts HBM3 traffic in half and lets a beginner beat eager PyTorch in 45 lines of CUDA.
+        </p>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Lab 1 (`lab1_fused_rmsnorm.cu`) — Coalesced `float4` + Block Reduction + Fusion</h3>
+              <p class="card-sub">Compile with <code>nvcc -O3 -arch=sm_90a --ptxas-options=-v lab1_fused_rmsnorm.cu -o lab1</code> and verify <strong>0 bytes spill stores/loads</strong>.</p>
+            </div>
+            <div class="btn-row">
+              <button class="btn copy-btn" data-copy="code-lab1">Copy lab1.cu</button>
+              <label class="lab-check"><input type="checkbox" data-check="m1-code" /> Compiled &amp; ran Lab 1</label>
+              <label class="lab-check"><input type="checkbox" data-check="m1-bw" /> Checked % of 3.35 TB/s BW</label>
+            </div>
+          </div>
+
+          <pre class="code-block"><code id="code-lab1">// lab1_fused_rmsnorm.cu — Build: nvcc -O3 -arch=sm_90a --ptxas-options=-v lab1_fused_rmsnorm.cu -o lab1
+#include &lt;cuda_runtime.h&gt;
+#include &lt;cstdio&gt;
+#include &lt;cmath&gt;
+
+// Warp-level sum reduction using register shuffles (ZERO shared memory!)
+__device__ __forceinline__ float warpSum(float v) {
+  #pragma unroll
+  for (int off = 16; off &gt; 0; off &gt;&gt;= 1)
+    v += __shfl_xor_sync(0xffffffffu, v, off);
+  return v;
+}
+
+// 1 thread block (256 threads = 8 warps) processes 1 row of length C (multiple of 4)
+__global__ void fusedResRmsNormK(
+    const float* __restrict__ x, const float* __restrict__ res,
+    const float* __restrict__ w, float* __restrict__ out,
+    int C, float eps) {
+  const int row = blockIdx.x;
+  const int tid = threadIdx.x;
+  const int C4  = C / 4; // 128-bit vectorized loads (4 floats = 16 bytes/txn)
+
+  const float4* x4   = reinterpret_cast&lt;const float4*&gt;(x   + (size_t)row * C);
+  const float4* r4   = reinterpret_cast&lt;const float4*&gt;(res + (size_t)row * C);
+  const float4* w4   = reinterpret_cast&lt;const float4*&gt;(w);
+  float4*       out4 = reinterpret_cast&lt;float4*&gt;(out + (size_t)row * C);
+
+  // Pass 1: Coalesced vectorized load + fused residual + sum-of-squares in registers
+  float sum2 = 0.0f;
+  for (int i = tid; i &lt; C4; i += blockDim.x) {
+    float4 xv = x4[i], rv = r4[i];
+    float a = xv.x + rv.x, b = xv.y + rv.y, c = xv.z + rv.z, d = xv.w + rv.w;
+    sum2 += a*a + b*b + c*c + d*d;
+  }
+
+  // Cross-warp reduction via tiny 8-float SMEM buffer
+  __shared__ float smem[8];
+  float ws = warpSum(sum2);
+  if ((tid &amp; 31) == 0) smem[tid &gt;&gt; 5] = ws;
+  __syncthreads();
+  float total = (tid &lt; 8) ? smem[tid] : 0.0f;
+  if (tid &lt; 32) total = warpSum(total);
+  __shared__ float invRms;
+  if (tid == 0) invRms = rsqrtf(total / (float)C + eps);
+  __syncthreads();
+
+  // Pass 2: Re-read (hits L1/L2 cache!), scale by invRms * w, single coalesced store
+  float s = invRms;
+  for (int i = tid; i &lt; C4; i += blockDim.x) {
+    float4 xv = x4[i], rv = r4[i], wv = w4[i];
+    out4[i] = make_float4((xv.x + rv.x) * s * wv.x, (xv.y + rv.y) * s * wv.y,
+                          (xv.z + rv.z) * s * wv.z, (xv.w + rv.w) * s * wv.w);
+  }
+}
+
+int main() {
+  const int R = 65536, C = 1024; // 64K rows x 1024 fp32 (~256 MB per tensor)
+  size_t bytes = (size_t)R * C * sizeof(float);
+  float *dx, *dr, *dw, *dout;
+  cudaMalloc(&amp;dx, bytes); cudaMalloc(&amp;dr, bytes);
+  cudaMalloc(&amp;dw, C * sizeof(float)); cudaMalloc(&amp;dout, bytes);
+  cudaMemset(dx, 0, bytes); cudaMemset(dr, 0, bytes); cudaMemset(dw, 0, C * sizeof(float));
+
+  // Warmup + timed 100 calls
+  for (int i = 0; i &lt; 5; ++i) fusedResRmsNormK&lt;&lt;&lt;R, 256&gt;&gt;&gt;(dx, dr, dw, dout, C, 1e-5f);
+  cudaEvent_t t0, t1; cudaEventCreate(&amp;t0); cudaEventCreate(&amp;t1);
+  cudaEventRecord(t0);
+  for (int i = 0; i &lt; 100; ++i) fusedResRmsNormK&lt;&lt;&lt;R, 256&gt;&gt;&gt;(dx, dr, dw, dout, C, 1e-5f);
+  cudaEventRecord(t1); cudaEventSynchronize(t1);
+  float ms = 0; cudaEventElapsedTime(&amp;ms, t0, t1); ms /= 100.0f;
+  double movedGB = (3.0 * bytes) / 1e9; // read x + read res + write out
+  printf("Fused Res+RMSNorm: %.3f ms | Effective HBM BW: %.1f GB/s (H100 SXM peak: 3350 GB/s)\n",
+         ms, movedGB / (ms * 1e-3));
+}</code></pre>
+
+          <div class="eli5-box emerald" style="margin-bottom:0.5rem;">
+            <span class="eli5-tag">What to Check in <code>ptxas -v</code> Output</span><br/>
+            Look for <code>Used ~28 registers, 36 bytes smem, 0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads</code>.
+            On H100 SXM5 (<code>3,350 GB/s</code> peak), hitting <code>&gt;2,500 GB/s</code> (&gt;75% of peak) proves your loads are coalesced and your warp occupancy is high!
+          </div>
+
+          <div class="doc-links">
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#coalesced-access-to-global-memory" target="_blank" rel="noopener">CUDA Best Practices: Coalesced Access ↗</a>
+            <a class="doc-chip" href="https://developer.nvidia.com/blog/cuda-pro-tip-increase-performance-with-vectorized-memory-access/" target="_blank" rel="noopener">NVIDIA Pro Tip: Vectorized float4 Loads ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html#ptxas-options" target="_blank" rel="noopener">NVCC Docs: --ptxas-options=-v ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODULE 2: HOURS 3-4 ==================== -->
+    <section class="chapter" id="module-2">
+      <div class="wrap">
+        <span class="kicker">Module 2 · Hours 3–4 · Warps, SMEM Bank Conflicts &amp; Online Softmax</span>
+        <h2>Demystifying FlashAttention: SMEM Banks + Single-Pass Online Softmax</h2>
+        <p class="chapter-lead">
+          FlashAttention (and OpenBind-0’s <code>flash90.cuh</code> / <code>tok90.cuh</code>) rests on two ideas you can master in 2 hours:
+          (1) storing tiles in Shared Memory without <strong>32-bank conflicts</strong> using XOR swizzling, and
+          (2) updating softmax statistics <code>(m, l)</code> <strong>on the fly</strong> so the giant <code>[N, N]</code> attention matrix never touches HBM3.
+        </p>
+
+        <!-- Interactive 32-Bank SMEM Conflict vs XOR-Swizzle Visualizer -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Interactive 32-Bank Shared Memory Conflict &amp; Hopper XOR-Swizzle Lab</h3>
+              <p class="card-sub">H100 SMEM has <strong>32 independent 4-byte banks</strong>. If 32 threads in a warp access different addresses in the <em>same</em> bank, hardware serializes them (up to 32× slower!). Toggle column stride &amp; XOR swizzle below.</p>
+            </div>
+            <div class="btn-row" id="bank-mode-btns">
+              <button class="btn rose active" data-mode="col32">Column Read, Stride=32 (32-Way Conflict!)</button>
+              <button class="btn amber" data-mode="pad33">Padded Stride=33 (Conflict-Free, Wastes SMEM)</button>
+              <button class="btn emerald" data-mode="xor">Hopper XOR Swizzle: col ^ (row &amp; 7) (0 Conflicts, 0 Waste!)</button>
+            </div>
+          </div>
+          <div id="bank-viz"></div>
+          <div id="bank-callout" class="eli5-box" style="margin-top:0.75rem; margin-bottom:0;"></div>
+        </div>
+
+        <!-- Lab 2: Online Softmax -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Lab 2 (`lab2_online_softmax.cu`) — The Streaming `(m, l)` Trick Behind FlashAttention</h3>
+              <p class="card-sub">Instead of 3 passes (max → exp &amp; sum → normalize), compute exact softmax in <strong>1 streaming pass</strong> over tiles — plus notice why Hopper uses base-2 <code>exp2f(x * 1.44269504f)</code> (1 SFU instruction vs 2)!</p>
+            </div>
+            <div class="btn-row">
+              <button class="btn copy-btn" data-copy="code-lab2">Copy lab2.cu</button>
+              <label class="lab-check"><input type="checkbox" data-check="m2-bank" /> Tested SMEM Bank Lab</label>
+              <label class="lab-check"><input type="checkbox" data-check="m2-code" /> Ran Online Softmax Lab 2</label>
+            </div>
+          </div>
+
+          <pre class="code-block"><code id="code-lab2">// lab2_online_softmax.cu — Streaming Online Softmax (FlashAttention core loop)
+// Build: nvcc -O3 -arch=sm_90a --ptxas-options=-v lab2_online_softmax.cu -o lab2
+#include &lt;cuda_runtime.h&gt;
+#include &lt;cstdio&gt;
+#include &lt;cmath&gt;
+
+struct MD { float m; float d; }; // (running max, running exp2-sum)
+
+// Associative merge of two online softmax states (Milakov &amp; Gimelshein / FlashAttention)
+__device__ __forceinline__ MD mergeMD(MD a, MD b) {
+  float m_new = fmaxf(a.m, b.m);
+  float d_new = a.d * exp2f(a.m - m_new) + b.d * exp2f(b.m - m_new);
+  return {m_new, d_new};
+}
+
+__device__ __forceinline__ MD warpReduceMD(MD v) {
+  #pragma unroll
+  for (int off = 16; off &gt; 0; off &gt;&gt;= 1) {
+    MD other;
+    other.m = __shfl_xor_sync(0xffffffffu, v.m, off);
+    other.d = __shfl_xor_sync(0xffffffffu, v.d, off);
+    v = mergeMD(v, other);
+  }
+  return v;
+}
+
+__global__ void onlineSoftmaxK(const float* __restrict__ in, float* __restrict__ out, int N) {
+  const int row = blockIdx.x;
+  const int tid = threadIdx.x; // 1 warp (32 threads) per row for simplicity
+  constexpr float LOG2E = 1.4426950408889634f; // Hardware SFU executes MUFU.EX2 natively!
+
+  const float* x = in  + (size_t)row * N;
+  float*       y = out + (size_t)row * N;
+
+  // SINGLE pass to compute BOTH max and denominator simultaneously!
+  MD state = {-INFINITY, 0.0f};
+  for (int i = tid; i &lt; N; i += 32) {
+    float v = x[i] * LOG2E; // pre-scale to base-2 so exp(a - b) == exp2(a*log2e - b*log2e)
+    float m_new = fmaxf(state.m, v);
+    state.d = state.d * exp2f(state.m - m_new) + exp2f(v - m_new);
+    state.m = m_new;
+  }
+  state = warpReduceMD(state);
+
+  float invD = 1.0f / state.d;
+  for (int i = tid; i &lt; N; i += 32)
+    y[i] = exp2f(x[i] * LOG2E - state.m) * invD;
+}
+
+int main() {
+  const int R = 4096, N = 1400;
+  float *dx, *dy;
+  cudaMalloc(&amp;dx, (size_t)R * N * sizeof(float));
+  cudaMalloc(&amp;dy, (size_t)R * N * sizeof(float));
+  cudaMemset(dx, 0, (size_t)R * N * sizeof(float));
+  onlineSoftmaxK&lt;&lt;&lt;R, 32&gt;&gt;&gt;(dx, dy, N);
+  cudaDeviceSynchronize();
+  printf("Online Softmax OK (row=0..%d, N=%d). Next: plug this mergeMD into tiled Q@K^T @ V!\n", R-1, N);
+}</code></pre>
+
+          <div class="doc-links">
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#shared-memory-5-x" target="_blank" rel="noopener">CUDA Guide: Shared Memory Banks ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#warp-shuffle-functions" target="_blank" rel="noopener">CUDA Guide: __shfl_xor_sync ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-ex2" target="_blank" rel="noopener">PTX ISA: ex2.approx (SFU) ↗</a>
+            <a class="doc-chip" href="https://arxiv.org/abs/2407.08608" target="_blank" rel="noopener">FlashAttention-3 (Hopper Paper) ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODULE 3: HOURS 5-7 ==================== -->
+    <section class="chapter" id="module-3">
+      <div class="wrap">
+        <span class="kicker">Module 3 · Hours 5–7 · Matmul Ladder → Hopper TMA + WGMMA + Warp Specialization</span>
+        <h2>From 1% to 85% of H100 Peak: The 5-Rung Matmul &amp; Hopper `sm_90a` Ladder</h2>
+        <p class="chapter-lead">
+          Every heavy kernel in AlphaFold 3, OpenBind-0, and LLMs is a matrix multiplication (or attention = two matmuls glued by online softmax).
+          <strong>Click each rung of the ladder</strong> to see exactly how performance scales from naive CUDA to Hopper’s 3-warpgroup persistent <code>TMA + wgmma.mma_async + setmaxnreg</code> engine!
+        </p>
+
+        <!-- Interactive 5-Rung Ladder -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Interactive 5-Rung H100 SXM5 GEMM Progression</h3>
+              <p class="card-sub">Follow Simon Boehm’s classic CUDA matmul ladder all the way into Hopper <code>sm_90a</code> Tensor Cores (Rung 5 is the exact skeleton of <code>ctr400s.cuh</code>!).</p>
+            </div>
+            <div class="btn-row" id="ladder-btns">
+              <button class="btn active" data-rung="0">Rung 1: Naive (~1%)</button>
+              <button class="btn" data-rung="1">Rung 2: SMEM Tiled (~15%)</button>
+              <button class="btn" data-rung="2">Rung 3: 2D Reg-Tiled (~65% FP32)</button>
+              <button class="btn amber" data-rung="3">Rung 4: Warp MMA (Ampere/Ada)</button>
+              <button class="btn emerald" data-rung="4">Rung 5: Hopper TMA + WGMMA (sm_90a)</button>
+            </div>
+          </div>
+          <div id="ladder-detail"></div>
+        </div>
+
+        <!-- Hopper sm_90a Deep Dive Callout -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">The 4 Hopper-Exclusive (`-arch=sm_90a`) Primitives You Must Recognize</h3>
+              <p class="card-sub"><strong>Critical compiler gotcha:</strong> <code>-arch=sm_90</code> compiles forward-compatible Hopper code <em>without</em> architecture-accelerated <code>wgmma</code>/TMA forms. Always compile H100/H200 kernels with <strong><code>-arch=sm_90a</code></strong> (the <code>a</code> enables arch-specific Tensor Core PTX!).</p>
+            </div>
+            <div class="btn-row">
+              <label class="lab-check"><input type="checkbox" data-check="m3-ladder" /> Studied all 5 Matmul rungs</label>
+              <label class="lab-check"><input type="checkbox" data-check="m3-sm90a" /> Read Lab 3 + Hopper 4 primitives</label>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="eli5-box blue" style="margin:0;">
+              <span class="eli5-tag">1. TMA (`cp.async.bulk.tensor`)</span><br/>
+              <strong>1 single thread</strong> hands a 2D–5D coordinate + hardware <code>CUtensorMap</code> descriptor to the SM’s Tensor Memory Accelerator. TMA computes bounds, zero-fills OOB tails, swizzles banks, and streams tiles directly from HBM3/L2 → SMEM while all other threads compute.
+              <div class="doc-links"><a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cp-async-bulk-tensor" target="_blank" rel="noopener">PTX: cp.async.bulk.tensor ↗</a><a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TENSOR__MEMORY.html" target="_blank" rel="noopener">cuTensorMapEncodeTiled ↗</a></div>
+            </div>
+            <div class="eli5-box emerald" style="margin:0;">
+              <span class="eli5-tag">2. WGMMA (`wgmma.mma_async`)</span><br/>
+              4 contiguous warps (<strong>128 threads = 1 Warpgroup</strong>) issue one async matrix instruction (<code>m64nNk16</code> BF16/FP16 or <code>m64nNk32</code> FP8) that reads <code>B</code> (and optionally <code>A</code>) straight from SMEM without burning registers on operand loads!
+              <div class="doc-links"><a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions" target="_blank" rel="noopener">PTX: wgmma.mma_async ↗</a></div>
+            </div>
+            <div class="eli5-box amber" style="margin:0;">
+              <span class="eli5-tag">3. Dynamic Reg Realloc (`setmaxnreg`)</span><br/>
+              In a 3-warpgroup kernel (384 threads), <strong>WG 2</strong> (TMA producer) calls <code>setmaxnreg.dec.sync.aligned.u32 40</code>, donating its unused registers to <strong>WG 0 &amp; WG 1</strong> (WGMMA math consumers) which call <code>setmaxnreg.inc... 232</code> — eliminating spills!
+              <div class="doc-links"><a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#miscellaneous-instructions-setmaxnreg" target="_blank" rel="noopener">PTX: setmaxnreg ↗</a></div>
+            </div>
+            <div class="eli5-box violet" style="margin:0;">
+              <span class="eli5-tag">4. Async Barriers (`mbarrier`) + Ring Buffer</span><br/>
+              Producer &amp; consumer WGs never call full-block <code>__syncthreads()</code> in the inner loop. Instead, TMA decrements a hardware byte counter (<code>mbarrier.arrive.expect_tx</code>) on a 4-stage SMEM ring buffer, waking consumers the exact cycle bytes arrive!
+              <div class="doc-links"><a class="doc-chip" href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier" target="_blank" rel="noopener">PTX: mbarrier ↗</a><a class="doc-chip" href="index.html#kernel-trimul">See Live in ctr400s.cuh →</a></div>
+            </div>
+          </div>
+
+          <!-- Lab 3 Starter Code -->
+          <div style="margin-top:1.1rem;">
+            <div class="card-head" style="margin-bottom:0.5rem;">
+              <div>
+                <h4 style="margin:0; font-family:var(--font-serif); font-size:1.12rem;">Lab 3 Starter (`lab3_smem_matmul.cu`) — SMEM Tiled GEMM (Rung 2 → Modify to Rung 3!)</h4>
+                <p class="card-sub">Run as-is (~15% FP32 peak), then add <code>TM=8, TN=8</code> register tiling per thread (Rung 3) and watch TFLOPS jump 4×!</p>
+              </div>
+              <button class="btn copy-btn" data-copy="code-lab3">Copy lab3.cu</button>
+            </div>
+            <pre class="code-block"><code id="code-lab3">// lab3_smem_matmul.cu — Build: nvcc -O3 -arch=sm_90a --ptxas-options=-v lab3_smem_matmul.cu -o lab3
+#include &lt;cuda_runtime.h&gt;
+#include &lt;cstdio&gt;
+
+constexpr int TILE = 32; // 32x32 block = 1024 threads; 2x32x32x4B = 8 KB SMEM
+__global__ void smemGemmK(const float* __restrict__ A, const float* __restrict__ B,
+                          float* __restrict__ C, int M, int N, int K) {
+  __shared__ float As[TILE][TILE + 1]; // +1 padding eliminates column bank conflicts!
+  __shared__ float Bs[TILE][TILE + 1];
+
+  int row = blockIdx.y * TILE + threadIdx.y;
+  int col = blockIdx.x * TILE + threadIdx.x;
+  float acc = 0.0f;
+
+  // Slide 32x32 tiles along K: each HBM float is reused 32x from SMEM!
+  for (int k0 = 0; k0 &lt; K; k0 += TILE) {
+    As[threadIdx.y][threadIdx.x] = (row &lt; M &amp;&amp; k0 + threadIdx.x &lt; K) ? A[row * K + k0 + threadIdx.x] : 0.0f;
+    Bs[threadIdx.y][threadIdx.x] = (k0 + threadIdx.y &lt; K &amp;&amp; col &lt; N) ? B[(k0 + threadIdx.y) * N + col] : 0.0f;
+    __syncthreads();
+
+    #pragma unroll
+    for (int k = 0; k &lt; TILE; ++k)
+      acc = fmaf(As[threadIdx.y][k], Bs[k][threadIdx.x], acc);
+    __syncthreads();
+  }
+  if (row &lt; M &amp;&amp; col &lt; N) C[row * N + col] = acc;
+}
+
+int main() {
+  const int M = 2048, N = 2048, K = 2048;
+  size_t bytes = (size_t)M * N * sizeof(float);
+  float *dA, *dB, *dC;
+  cudaMalloc(&amp;dA, bytes); cudaMalloc(&amp;dB, bytes); cudaMalloc(&amp;dC, bytes);
+  dim3 blk(TILE, TILE), grd((N + TILE - 1) / TILE, (M + TILE - 1) / TILE);
+  for (int i = 0; i &lt; 3; ++i) smemGemmK&lt;&lt;&lt;grd, blk&gt;&gt;&gt;(dA, dB, dC, M, N, K);
+  cudaEvent_t t0, t1; cudaEventCreate(&amp;t0); cudaEventCreate(&amp;t1);
+  cudaEventRecord(t0);
+  for (int i = 0; i &lt; 20; ++i) smemGemmK&lt;&lt;&lt;grd, blk&gt;&gt;&gt;(dA, dB, dC, M, N, K);
+  cudaEventRecord(t1); cudaEventSynchronize(t1);
+  float ms = 0; cudaEventElapsedTime(&amp;ms, t0, t1); ms /= 20.0f;
+  double tflops = (2.0 * M * N * K) / (ms * 1e-3) / 1e12;
+  printf("SMEM Tiled 2048^3: %.3f ms | %.2f TFLOPS (H100 FP32 peak: 67 TF; BF16 TC: 989 TF)\n", ms, tflops);
+}</code></pre>
+          </div>
+          <div class="doc-links">
+            <a class="doc-chip" href="https://siboehm.com/articles/22/CUDA-MMM" target="_blank" rel="noopener">Simon Boehm: CUDA Matmul Ladder ↗</a>
+            <a class="doc-chip" href="https://github.com/NVIDIA/cutlass/blob/main/media/docs/cute/00_quickstart.md" target="_blank" rel="noopener">NVIDIA CUTLASS / CuTe Quickstart ↗</a>
+            <a class="doc-chip" href="https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html#gpu-feature-list" target="_blank" rel="noopener">NVCC: sm_90 vs sm_90a Feature List ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODULE 4: HOURS 8-9 ==================== -->
+    <section class="chapter" id="module-4">
+      <div class="wrap">
+        <span class="kicker">Module 4 · Hours 8–9 · Nsight Profiling &amp; The Sole-Human 40-Agent Playbook</span>
+        <h2>Profile Real Kernels (`nsys` / `ncu`) &amp; Command a Swarm Like an Architect</h2>
+        <p class="chapter-lead">
+          Knowing how to read a 20-line profiler output is what turns you from “someone prompting agents” into the **architect deciding which 15% macro-fusion to build** and which 0.2% micro-tweak to kill.
+        </p>
+
+        <!-- Profiler Cheat Sheet -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">H100 SXM5 Profiling Cheat-Sheet (`nsys` Timeline + `ncu` Roofline + `cuobjdump`)</h3>
+              <p class="card-sub">Run these exact 3 commands on any <code>vProt</code> or <code>colabfold-cuda</code> binary to expose every hidden bottleneck in 5 minutes.</p>
+            </div>
+            <div class="btn-row">
+              <button class="btn copy-btn" data-copy="code-prof">Copy Profiling Commands</button>
+              <label class="lab-check"><input type="checkbox" data-check="m4-prof" /> Profiled a real kernel with nsys/ncu</label>
+              <label class="lab-check"><input type="checkbox" data-check="m4-dissect" /> Dissected 1 kernel in Illustrated Guide</label>
+            </div>
+          </div>
+
+          <pre class="code-block"><code id="code-prof"># 1. Full timeline + top-20 GPU kernels + CUDA Graph overhead (fast, low overhead)
+nsys profile -o trace_h100 --trace=cuda,nvtx --stats=true ./your_binary [args]
+nsys stats --report cuda_gpu_kern_sum trace_h100.sqlite | head -n 25
+
+# 2. Deep single-kernel Roofline, SMEM bank conflicts, stall reasons &amp; Tensor Core %
+ncu --set full --kernel-name regex:"triIn|flash90|ctr400|msa" --launch-skip 2 --launch-count 3 \
+    -o kernel_ncu ./your_binary [args]
+
+# 3. Zero-GPU static register/spill audit (enforce STACK=0, LOCAL=0 before any benchmark!)
+cuobjdump --dump-resource-usage ./your_binary | grep -E "FUNC|REG|STACK|LOCAL"</code></pre>
+
+          <div style="overflow-x:auto; margin-top:0.85rem;">
+            <table class="rosetta">
+              <thead>
+                <tr>
+                  <th>What `ncu` / `ptxas` Reports</th>
+                  <th>Physical H100 Cause</th>
+                  <th>Exact Architectural Fix to Direct Agents</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>STACK &gt; 0</code> or <code>LOCAL &gt; 0</code></td>
+                  <td>Thread exceeded register budget → spilling to HBM3/L1 local memory</td>
+                  <td>Lower tile registers, add <code>__launch_bounds__</code>, or use Hopper <code>setmaxnreg</code> (40↔232)</td>
+                </tr>
+                <tr>
+                  <td><code>stall_long_scoreboard</code> &gt; 35%</td>
+                  <td>Warps sitting idle waiting on HBM3 loads (~300 cycles)</td>
+                  <td>Multi-stage async TMA ring buffer (3–4 stages) or fuse producer → consumer to kill HBM trip</td>
+                </tr>
+                <tr>
+                  <td><code>l1tex__data_bank_conflicts</code> high</td>
+                  <td>Multiple lanes in a warp hitting the same SMEM bank (mod 32)</td>
+                  <td>Use TMA <code>B128</code>/<code>B64</code> swizzle or XOR address permutation <code>col ^ (row &amp; 7)</code></td>
+                </tr>
+                <tr>
+                  <td><code>stall_math_pipe_throttle</code> (SFU)</td>
+                  <td>16 SFUs/SM saturated by <code>exp2</code> / <code>rcp</code> inside attention softmax</td>
+                  <td>Software-fold <code>exp2</code> via FMA/bit-shifts (<code>tok90.cuh</code>) or overlap SFU with WGMMA</td>
+                </tr>
+                <tr>
+                  <td>High <code>16-bit</code> share in <code>--fp8</code> trace</td>
+                  <td>Key stages still running BF16/FP16 due to naive FP8 overflow</td>
+                  <td>Add per-block dynamic scaling or overflow-guarded FP16-accum (with FP32 fallback)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sole Human 20/70/10 Playbook -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Entering the Ring as the Sole Human: The 20 / 70 / 10 Architect Playbook</h3>
+              <p class="card-sub">How one human with roofline intuition + biological ground truth steers 40 agents cleanly (proven during our merged PR #508 &amp; PR #510 campaign).</p>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="eli5-box blue" style="margin:0;">
+              <span class="eli5-tag">Your First 20% · Macro Framing</span><br/>
+              Pull the <code>nsys</code> trace, compute the physical byte floor, and pick a <strong>macro-fusion or untouched 30% stage</strong> (don’t chase +0.2% micro-tweaks). Write a crisp 10-line spec: exact traffic eliminated, exact invariants, and rollback flag (<code>--define=LF_*=0</code>).
+            </div>
+            <div class="eli5-box amber" style="margin:0;">
+              <span class="eli5-tag">Agents’ Middle 70% · Heavy Lifting</span><br/>
+              Let 1–3 focused agents grind out the PTX/TMA/WGMMA boilerplate, sweep tile/stage schedules, enforce <code>STACK=0</code>, port across <code>sm_80/89/90a/120a</code>, and run interleaved A/B/B/A + 1 Hz NVML clock-divergence gating.
+            </div>
+            <div class="eli5-box emerald" style="margin:0;">
+              <span class="eli5-tag">Your Last 10% · Scientific Truth</span><br/>
+              Agents optimize scalar proxies (synthetic Bench7). You enforce <strong>real biological accuracy</strong> (FoldBench DockQ, CCD ligand bonds, 20-sample <code>seedspread</code>, natural multimers, strict <code>R02</code> no-approx defaults) and ruthlessly delete fragile complexity.
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:1.1rem;">
+            <a href="index.html#kernel-trimul" class="btn active">Dissect ctr400s.cuh (TMA+WGMMA) →</a>
+            <a href="index.html#kernel-triattn" class="btn">Dissect flash90.cuh (Online Softmax) →</a>
+            <a href="https://github.com/sokrypton/colabfold-cuda/pull/510" target="_blank" rel="noopener" class="btn emerald">Inspect Merged PR #510 (Hopper AF2) ↗</a>
+            <a href="https://github.com/sokrypton/colabfold-cuda/pull/508" target="_blank" rel="noopener" class="btn amber">Inspect Merged PR #508 (Ada Wide AF3) ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 7: OFFICIAL CUDA & HOPPER DOCS HUB ==================== -->
+    <section class="chapter" id="docs-hub" style="border-bottom:none;">
+      <div class="wrap">
+        <span class="kicker">Authoritative References · Up-to-Date CUDA 12.x / 13.0 &amp; PTX ISA 8.x / 9.x</span>
+        <h2>Official NVIDIA CUDA &amp; Hopper H100 Documentation Hub</h2>
+        <p class="chapter-lead">
+          Never trust stale blog posts when writing Hopper <code>sm_90a</code> code. Every link below goes straight to NVIDIA’s live, up-to-date official documentation (plus the three gold-standard learning references). Filter by topic to jump straight to the exact section you need.
+        </p>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Curated Reference Index (16 Verified Live Links)</h3>
+              <p class="card-sub">Bookmark this page as your desk reference while writing kernels or reviewing agent PRs.</p>
+            </div>
+            <div class="btn-row" id="docs-filter-btns">
+              <button class="btn active" data-cat="all">All (16)</button>
+              <button class="btn" data-cat="hopper">H100 / Hopper</button>
+              <button class="btn" data-cat="ptx">PTX ISA</button>
+              <button class="btn" data-cat="core">CUDA Core</button>
+              <button class="btn" data-cat="prof">Profilers</button>
+              <button class="btn" data-cat="learn">Essential Papers &amp; Guides</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="rosetta" id="docs-table"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>
+        <strong>1-Day H100 SXM CUDA Course</strong> — part of
+        <a href="index.html"><strong>The Illustrated OpenBind-0 CUDA Guide</strong></a> (<code>vbio-project/colabfold-agents-guide</code>),
+        built alongside real merged Hopper &amp; Ada kernels in
+        <a href="https://github.com/sokrypton/colabfold-cuda" target="_blank" rel="noopener"><code>sokrypton/colabfold-cuda</code></a>
+        and <a href="https://github.com/sokrypton/colabfold-agents" target="_blank" rel="noopener"><code>sokrypton/colabfold-agents</code></a>.
+      </p>
+      <p style="font-size:0.8rem;">
+        Hardware specifications reference the official NVIDIA H100 Tensor Core GPU Architecture Whitepaper (GH100 SXM5 80 GB, 700 W), NVIDIA Hopper Tuning Guide, CUDA C++ Programming Guide, and PTX ISA Specification.
+      </p>
+    </div>
+  </footer>
+
+  <script src="course.js"></script>
+</body>
+</html>

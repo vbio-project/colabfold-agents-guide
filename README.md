@@ -4,9 +4,15 @@
 
 An interactive, Elana Pearl / Jay Alammar-style visual guide teaching **how OpenBind-0 runs 3.27× faster on an H100 (`WARP C306 / 88d526c2`)**—built specifically for readers who understand **PyTorch** and **AlphaFold 3 / OpenBind-0 model architecture**, with **zero prior CUDA kernel programming experience required**.
 
-## Two Connected Experiences
+## Three Connected Experiences
 
-### 1. Main Guide (`index.html`) — *The Illustrated OpenBind-0 CUDA Guide*
+### 1. 1-Day H100 SXM CUDA Course (`course.html`) — *Zero to Hopper `sm_90a` Architect in 9 Hours*
+- **Interactive 6-Tier H100 SXM5 Hardware Hierarchy Explorer:** Clickable GH100 silicon blueprint from Die / HBM3 (`80 GB`, `3.35 TB/s`) / L2 (`50 MB`) → GPC & Thread Block Clusters (`DSMEM`, TMA Multicast) → Single SM (`256 KB` regs, `228 KB` SMEM, TMA) → Warpgroup (`128T`, `wgmma`, `setmaxnreg`) → Warp (`32T`, `__shfl_xor_sync`, `16 SFUs/SM`) → Thread & Register File (`STACK=0`).
+- **Interactive H100 SXM5 Roofline & Byte-Math Calculator:** Live log-log Roofline (`20 / 295 / 591 FLOP/byte` ridge points) across RMSNorm, Online Softmax, Pairformer TriMul, Wide-Pair `C=256`, and Diffusion MLPs.
+- **4 Hands-On Modules (Hours 1–9) + Persistent Progress Tracker:** Runnable copy-pasteable `.cu` labs (`lab1_fused_rmsnorm.cu`, `lab2_online_softmax.cu`, `lab3_smem_matmul.cu`), interactive **32-Bank SMEM XOR-Swizzle Lab**, interactive **5-Rung Matmul → Hopper TMA+WGMMA Ladder**, `nsys`/`ncu`/`cuobjdump` cheat-sheet, and the **Sole-Human 20/70/10 Swarm Architect Playbook**.
+- **Official Up-to-Date CUDA & Hopper Documentation Hub:** 16 verified direct links to NVIDIA’s latest CUDA C++ Programming Guide, Hopper Tuning Guide, PTX ISA (`wgmma`, `cp.async.bulk.tensor`, `mbarrier`, `setmaxnreg`), Driver TMA API, Nsight Compute/Systems, CUTLASS/CuTe, Simon Boehm’s MMM, and FlashAttention-3.
+
+### 2. Main Guide (`index.html`) — *The Illustrated OpenBind-0 CUDA Guide*
 - **Chapter 0 · CUDA 101 From Scratch:** Interactive *Restaurant Kitchen GPU Model* (`HBM3` warehouse, `TMA` conveyor belt, `SMEM` prep counter, `Registers` chef hands, `WGMMA` matrix oven, `mbarrier` kitchen bell), clickable 8×8 output matrix Thread/Warp/Lane mapper (`tid >> 5`, `tid & 31`, `tid >> 7`), and a **PyTorch → CUDA Rosetta Stone** with direct citations to official NVIDIA CUDA C++ Programming Guide, PTX ISA 8.x, and PyTorch docs.
 - **Chapter 1 · OpenBind-0 Forward-Pass Map:** Interactive **PyTorch Eager vs Fused OpenBind-0 C306 Warehouse-Trip** comparison showing why 6 innocent PyTorch lines starve H100 Tensor Cores.
 - **Chapters 2–5 · Line-by-Line Verbatim OpenBind-0 C306 Kernel Studios:** Side-by-side **PyTorch equivalent** (auto-highlighting the exact Python line each CUDA line replaces!) + **verbatim `opus-55-opt-h100 @ 88d526c2` CUDA lines** + **custom pastel tensor/silicon visual diagrams** + **ELI5 plain-English explainers** + **official NVIDIA & PyTorch doc links** for the 4 hottest OpenBind-0 kernels:
