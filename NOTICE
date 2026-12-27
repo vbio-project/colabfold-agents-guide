@@ -1,0 +1,19 @@
+NOTICE & ATTRIBUTION
+
+This interactive visual guide analyzes and visualizes public engineering data from:
+
+1. sokrypton/colabfold-agents (https://github.com/sokrypton/colabfold-agents)
+   - Participant activity, discussion metadata, OpenBind-0 speedup records,
+     multi-GPU timings, multi-model scorecards, and off-grid length audits.
+
+2. sokrypton/colabfold-cuda (https://github.com/sokrypton/colabfold-cuda)
+   - Native CUDA inference engines for biomolecular structure prediction
+     by Sergey Ovchinnikov (sokrypton) and all challenge contributors
+     (Beer-Ware License Rev. 42).
+
+3. Reference benchmark context:
+   - Shuai et al., "Accelerating open-source biomolecular models with Claude"
+     (bioRxiv, 2026, Table S4 / S12).
+
+All visualized measurements come directly from the recorded CSV artifacts
+without fabrication or cross-SKU mixing.

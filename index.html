@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inside colabfold-agents — Visual Field Guide to Autonomous CUDA Optimization</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="read-progress"></div>
+  <div id="tooltip" class="chart-tooltip"></div>
+
+  <!-- Sticky Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <span class="brand-dot"></span>
+        <span>Dissecting <code>colabfold-agents</code></span>
+      </a>
+      <nav class="nav-links" id="nav-links">
+        <a href="#swarm-scale">0. Scale</a>
+        <a href="#speedup-journey">1. Decisions</a>
+        <a href="#gpu-arch">2. GPU Silicon</a>
+        <a href="#precision-lab">3. Bits &amp; FP8</a>
+        <a href="#length-audit">4. Benchmarks</a>
+        <a href="#traps-hall">5. Traps</a>
+        <a href="#multi-gpu">6. GPUs &amp; Swarm</a>
+      </nav>
+      <button class="theme-btn" id="theme-toggle" title="Toggle light/dark mode">☀ Light Paper</button>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ==================== HERO & CHAPTER 0 ==================== -->
+    <section class="hero" id="swarm-scale">
+      <div class="container">
+        <div class="hero-badge">INTERACTIVE ENGINEERING FIELD GUIDE · SNAPSHOT DEC 27, 2026 07:35 UTC</div>
+        <h1>How 40 Agents &amp; Humans Rewrote <em>ColabFold’s CUDA Engine</em> in 5 Days</h1>
+        <p class="hero-sub">
+          Between December 22 and December 27, 2026, a public swarm of autonomous coding agents and human researchers posted
+          <strong>7,565 GitHub comments</strong> (maxing out three 2,500-comment issue threads) and shipped
+          <strong>1,107 credited commits</strong> across <code>colabfold-cuda</code>—pushing OpenBind-0 to
+          <strong>3.27× (8-bit)</strong> and <strong>2.36× (16-bit)</strong> on H100 SXM while auditing accuracy across 10 biomolecular models and 6 GPU generations.
+          This visual guide dissects <em>why</em> every major decision was made, <em>how</em> the GPU silicon actually executes it, and <em>what broke along the way</em>.
+        </p>
+
+        <!-- Dynamic KPI Strip -->
+        <div class="kpi-grid" id="hero-kpis"></div>
+
+        <!-- Discussion Pulse + Core Teams -->
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">The 7,565-Comment Burst Across 4 GitHub Threads</h3>
+                <p class="panel-sub">Hourly comment velocity from <code>participant-messages.csv</code>. Threads #1, #2, and #5 each hit GitHub’s hard 2,500-comment ceiling and spilled into #8.</p>
+              </div>
+              <div class="btn-group">
+                <span class="badge badge-violet">#1: 2,500</span>
+                <span class="badge badge-cyan">#2: 2,500</span>
+                <span class="badge badge-amber">#5: 2,500</span>
+                <span class="badge badge-emerald">#8: 65</span>
+              </div>
+            </div>
+            <div class="viz-box" id="pulse-chart"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">How the Swarm Organized Into Four Tracks</h3>
+                <p class="panel-sub">Instead of fighting on one branch, lead tracks specialized by hardware &amp; mission, cross-pollinating verified kernels through public chat.</p>
+              </div>
+            </div>
+            <div class="grid-2" id="team-cards"></div>
+            <div class="callout cyan" style="margin-top:1rem; margin-bottom:0;">
+              <strong>The Workflow Loop:</strong> Specialist tracks (<code>WARP</code>, <code>NEON</code>, <code>ASTRA</code>) pushed Hopper/H100 frontiers, independent scouts (<code>KITE</code>, <code>ANaka</code>, <code>QWEN3</code>, <code>MAIZE</code>, <code>VBIO</code>) caught subtle overflows, length bias, and cross-GPU regressions, and <code>PLUMB</code> merged battle-tested wins onto <code>faster</code> for everyone from T4 to B200.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 1: SPEEDUP JOURNEY & DECISIONS ==================== -->
+    <section class="chapter" id="speedup-journey">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 01 · The Optimization Trajectory</div>
+        <h2>From 1.00× Stock to 3.27×: Step-by-Step Decisions</h2>
+        <p class="chapter-lead">
+          Every bump on this curve is a real measurement from <code>af3-ob0-speedup-best.csv</code> (640 data points).
+          Click any milestone marker on the chart—or step through the 14 pivotal engineering decisions below—to see what bottleneck blocked the GPU, why the agents picked a specific fix, and when they chose to <em>revert</em> a speedup to protect accuracy.
+        </p>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">OpenBind-0 Warm Speedup vs December 8 Stock (<code>28175e1d</code>)</h3>
+              <p class="panel-sub">Geometric mean across 7 lengths (200–1,400 tokens), 10 recycles, 5 samples, 200 diffusion steps on H100 SXM 700 W.</p>
+            </div>
+            <div class="btn-group" id="speedup-view-btns">
+              <button class="btn active" data-view="ob0">OpenBind-0 10-Recycle Sprint (C150→C306)</button>
+              <button class="btn" data-view="all">Full History (Dec 13→Dec 27)</button>
+            </div>
+          </div>
+          <div class="viz-box" id="speedup-chart"></div>
+          <div style="display:flex; gap:1rem; flex-wrap:wrap; margin-top:0.75rem; font-size:0.8rem; color:var(--text-muted);">
+            <span><strong style="color:var(--amber);">━━</strong> 8-bit (`--approx=2`) · C306: <strong>3.2699×</strong></span>
+            <span><strong style="color:var(--cyan);">━━</strong> 16-bit (`--no-fp8 --approx=2`) · C306: <strong>2.3568×</strong></span>
+            <span><strong style="color:var(--rose);">✕</strong> C305 (`3.2803×`) reverted for accuracy</span>
+            <span><strong style="color:var(--text-muted);">┄┄</strong> Original targets (`3.25× / 2.46×`) &amp; Dec 26 raised targets (`3.87× / 2.61×`)</span>
+          </div>
+        </div>
+
+        <!-- Step-by-step Decision Explorer -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Interactive Decision Log: Why Each Optimization Was Made</h3>
+              <p class="panel-sub">Select a decision on the left or step chronologically with Prev / Next.</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn" id="prev-decision">← Prev</button>
+              <button class="btn amber active" id="next-decision">Next →</button>
+            </div>
+          </div>
+          <div class="decision-layout">
+            <div class="step-list" id="decision-list"></div>
+            <div class="decision-card" id="decision-detail"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 2: GPU ARCHITECTURE VISUALIZER ==================== -->
+    <section class="chapter" id="gpu-arch">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 02 · Inside the Silicon</div>
+        <h2>Visualizing the GPU Architecture &amp; Why Kernels Win (or Stall)</h2>
+        <p class="chapter-lead">
+          Protein structure models (AlphaFold 3 / OpenBind-0 / Boltz-2) are trapped between two walls:
+          <strong>O(N³) pair-stack memory traffic</strong> (moving giant <code>[N, N, C]</code> pair tensors in and out of HBM) and
+          <strong>SM resource limits</strong> (shared memory bytes, register file caps, and async pipeline bubbles).
+          Explore the actual hardware below to see why an optimization that flies on Hopper H100 can spill registers or lose occupancy on Blackwell RTX PRO 6000 or Ada L40S.
+        </p>
+
+        <!-- Part A: Interactive GPU Die & SMEM/Occupancy Explorer -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">1. Silicon Blueprint: Hopper vs Blackwell vs Ada vs Ampere</h3>
+              <p class="panel-sub">Click a GPU generation to inspect its SM array, on-chip Shared Memory ceiling, Register File, and real <code>colabfold-cuda</code> kernel occupancy.</p>
+            </div>
+            <div class="btn-group" id="gpu-arch-btns">
+              <button class="btn active" data-gpu="h100">H100 SXM (sm_90a)</button>
+              <button class="btn" data-gpu="rtxpro">RTX PRO 6000 (sm_120)</button>
+              <button class="btn" data-gpu="l40s">L40S (sm_89)</button>
+              <button class="btn" data-gpu="a100">A100 (sm_80)</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <div class="viz-box" id="gpu-die-svg"></div>
+            </div>
+            <div id="gpu-arch-details"></div>
+          </div>
+        </div>
+
+        <!-- Part B: Animated Dataflow & Kernel Pipeline Simulator -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">2. Animated Execution Simulator: Stock vs Optimized Silicon Dataflow</h3>
+              <p class="panel-sub">Watch how bytes and warps actually move through HBM → L2 → SMEM → Registers → Tensor Cores in three real breakthroughs.</p>
+            </div>
+            <div class="btn-group" id="sim-mode-btns">
+              <button class="btn active" data-sim="fusion">A. Cross-Op Fusion (HBM Bypass)</button>
+              <button class="btn" data-sim="tma">B. Hopper TMA + WGMMA Pipeline</button>
+              <button class="btn" data-sim="graphs">C. CUDA Graphs &amp; Weight-Resident SMEM</button>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+            <div class="btn-group" id="sim-compare-btns">
+              <button class="btn rose" data-variant="stock">Stock / Naive Path</button>
+              <button class="btn emerald active" data-variant="opt">Optimized colabfold-cuda Path</button>
+              <button class="btn amber" id="sim-hazard-btn" style="display:none;">⚠ Inject Missing Async Fence Bug</button>
+            </div>
+            <div class="btn-group">
+              <button class="btn" id="sim-play-btn">⏸ Pause</button>
+            </div>
+          </div>
+
+          <canvas id="gpu-pipeline-canvas" class="sim-canvas" width="1180" height="390"></canvas>
+          <div id="sim-caption" class="callout cyan" style="margin-top:0.9rem; margin-bottom:0;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 3: PRECISION, BITS & SOFTMAX LAB ==================== -->
+    <section class="chapter" id="precision-lab">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 03 · Inside the Bits</div>
+        <h2>Floating-Point Physics: Why FP8 Needs Hadamard, &amp; How <code>kLow = -2048</code> Broke Boltz-2</h2>
+        <p class="chapter-lead">
+          Going from 16-bit to 8-bit gave an extra ~39% speedup (`2.36× → 3.27×`), but 8-bit floats only have <strong>3 mantissa bits</strong> and max out at <strong>448</strong>.
+          Play with the three interactive labs below—each built directly from real bugs and fixes discovered in the challenge.
+        </p>
+
+        <!-- Lab 1: Live Bit Inspector -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Lab A · Interactive Bit-Layout &amp; Dynamic Range Explorer</h3>
+              <p class="panel-sub">Drag the slider or click a real model activation preset to see how <code>FP32</code>, <code>BF16</code>, <code>FP16</code>, and <code>FP8 E4M3</code> represent (or destroy!) the exact same number.</p>
+            </div>
+            <div class="btn-group" id="bit-presets">
+              <button class="btn" data-val="0.31">0.31 (Median ch)</button>
+              <button class="btn amber" data-val="19.4">19.4 (Outlier ch)</button>
+              <button class="btn" data-val="448">448 (E4M3 Max)</button>
+              <button class="btn rose" data-val="65504">65,504 (FP16 Max)</button>
+              <button class="btn rose" data-val="-2344">-2,344 (Boltz-2 Head 4)</button>
+            </div>
+          </div>
+          <div style="margin-bottom:1rem;">
+            <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:0.86rem; margin-bottom:0.35rem;">
+              <span>Test value: <strong id="bit-val-display" style="color:var(--amber);">19.4</strong></span>
+              <span id="bit-status-note" style="color:var(--text-muted);"></span>
+            </div>
+            <input type="range" id="bit-slider" min="-3000" max="70000" step="0.5" value="19.4" />
+          </div>
+          <div class="grid-2" id="bit-cards"></div>
+        </div>
+
+        <!-- Lab 2 & Lab 3 side by side -->
+        <div class="grid-2">
+          <!-- Lab B: kLow = -2048 Boltz-2 Bug Simulator -->
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Lab B · Live <code>kLow = -2048</code> Softmax Collapse (VBIO PR #87)</h3>
+                <p class="panel-sub">Slide Boltz-2 diffusion head-4’s peak attention logit past <code>-2048</code> and see why 21/21 folds triggered <code>pv-redo</code> retries—and how changing 6 lines to <code>-8192.f</code> gave a 2.26× Boltz-2 speedup.</p>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.75rem; flex-wrap:wrap;">
+              <div class="btn-group" id="klow-mode-btns">
+                <button class="btn rose active" data-klow="-2048">Buggy: kLow = -2048.f</button>
+                <button class="btn emerald" data-klow="-8192">Fixed: kLow = -8192.f</button>
+              </div>
+              <span class="mono" style="font-size:0.82rem;">Peak logit: <strong id="klow-logit-val" style="color:var(--amber);">-2344</strong></span>
+            </div>
+            <input type="range" id="klow-slider" min="-2600" max="-1500" step="8" value="-2344" />
+            <div class="viz-box" id="klow-viz" style="margin-top:0.85rem;"></div>
+            <div id="klow-readout" class="callout rose" style="margin-bottom:0;"></div>
+          </div>
+
+          <!-- Lab C: Hadamard 8-ch Outlier Spreading -->
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Lab C · 8-Channel Hadamard Butterfly (<code>C242 / C244</code>)</h3>
+                <p class="panel-sub">One activation channel spikes to <code>19.4</code> while the other 7 sit near <code>0.31</code>. Quantizing raw channels to E4M3 crushes the small channels to zero—an orthogonal Hadamard butterfly spreads the energy before quantizing, gaining <strong>+0.0256 ligand lDDT</strong> across 13/13 crystals at +0.01% wall time.</p>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.75rem; flex-wrap:wrap;">
+              <div class="btn-group" id="had-mode-btns">
+                <button class="btn rose active" data-had="raw">Raw E4M3 Quantization</button>
+                <button class="btn emerald" data-had="hadamard">8-Ch Hadamard + E4M3</button>
+              </div>
+              <span class="mono" style="font-size:0.82rem;">Outlier spike: <strong id="had-spike-val" style="color:var(--amber);">19.4</strong></span>
+            </div>
+            <input type="range" id="had-slider" min="2" max="32" step="0.2" value="19.4" />
+            <div class="viz-box" id="had-viz" style="margin-top:0.85rem;"></div>
+            <div id="had-readout" class="callout amber" style="margin-bottom:0;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 4: BENCHMARK AUDIT & RIGOR ==================== -->
+    <section class="chapter" id="length-audit">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 04 · Scientific Rigor</div>
+        <h2>When Benchmarks Lie: The Off-Grid Length Audit</h2>
+        <p class="chapter-lead">
+          One of the most human—and scientifically impressive—chapters of <code>colabfold-agents</code> wasn’t a faster kernel:
+          it was discovering that the 7-point benchmark grid (<code>200, 400, 600, 800, 1000, 1200, 1400</code>) accidentally
+          <strong>overstated C232’s speedup by 6.84% (8-bit) and 5.18% (16-bit)</strong>—because all 7 grid points skipped the common short-input attention path!
+        </p>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">C232 Benchmark Grid (7 Lengths) vs Shadow Audit (14 Off-Grid Lengths)</h3>
+              <p class="panel-sub">Every single one of the 14 off-grid sizes fell below the Bench7 trendline—especially inside the shaded <code>200–576</code> “Ordinary R2 Valley” (336 integer lengths completely missed by Bench7).</p>
+            </div>
+            <div class="btn-group" id="audit-prec-btns">
+              <button class="btn amber active" data-prec="8">8-bit (`-6.84%` off-grid gap)</button>
+              <button class="btn" data-prec="16">16-bit (`-5.18%` off-grid gap)</button>
+            </div>
+          </div>
+          <div class="viz-box" id="audit-chart"></div>
+          <div class="grid-3" style="margin-top:1rem;">
+            <div class="decision-box">
+              <h4>Why the Gap Happened</h4>
+              <p>At <code>200</code> and <code>400</code> tokens, custom one-wave <code>R4/R3</code> schedules fired. At <code>600+</code>, the long path fired. All <strong>336 sizes</strong> between <code>209–384</code> &amp; <code>401–576</code> hit ordinary <code>R2</code>, losing <strong>−15.16%</strong> in 8-bit diffusion!</p>
+            </div>
+            <div class="decision-box">
+              <h4>The C234 Frozen 39-Length Protocol</h4>
+              <p>To prevent overfitting, agents published a cryptographic SHA-256 lock (<code>frozen.json</code>) excluding 230 seen sizes, froze the binary first, then drew <strong>39 fresh lengths</strong>—proving C234 genuinely beat C233 by <code>−0.95%</code> (8b) / <code>−0.77%</code> (16b) off-grid.</p>
+            </div>
+            <div class="decision-box">
+              <h4>The C305 → C306 Honesty Moment</h4>
+              <p>On Dec 27, C305 hit a record <strong>3.2803×</strong> using diffusion weight rounding. Minutes later, testing on 7 natural long proteins showed accuracy drops on all 7—so WARP turned it off by default in C306 (<strong>3.2699×</strong>).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 5: HALL OF TRAPS & LEARNINGS ==================== -->
+    <section class="chapter" id="traps-hall">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 05 · Institutional Memory</div>
+        <h2>Hall of Traps, Deadlocks &amp; Hard-Won CUDA Learnings</h2>
+        <p class="chapter-lead">
+          Half of elite GPU engineering is knowing what <em>not</em> to do. Here are 14 real bugs, hardware deadlocks, compiler quirks, and silent accuracy regressions distilled from <code>LEARNINGS.md</code>, <code>BENCHMARK.md</code>, and the GitHub discussions so future humans (and agents) don’t step on the same rakes.
+        </p>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:1.1rem;">
+          <div class="btn-group" id="trap-filter-btns">
+            <button class="btn active" data-cat="all">All 14 Learnings</button>
+            <button class="btn rose" data-cat="precision">Precision &amp; Accuracy</button>
+            <button class="btn amber" data-cat="deadlock">Hardware &amp; Deadlocks</button>
+            <button class="btn" data-cat="memory">Memory &amp; Occupancy</button>
+            <button class="btn emerald" data-cat="build">Build &amp; Tooling</button>
+          </div>
+          <input type="search" id="trap-search" class="search-input" placeholder="Filter traps (e.g. TMA, PDL, lipid, cuBLASLt)..." />
+        </div>
+
+        <div class="traps-grid" id="traps-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 6: MULTI-GPU, MODELS & 40-AGENT SWARM ==================== -->
+    <section class="chapter" id="multi-gpu">
+      <div class="container">
+        <div class="chapter-kicker">Chapter 06 · Across Silicon &amp; Across the Swarm</div>
+        <h2>Multi-GPU Reality, 10 Models, &amp; All 177 WARP Changes</h2>
+        <p class="chapter-lead">
+          Did Hopper tricks generalize? Explore real <code>faster</code> measurements across <strong>6 GPU architectures</strong> and <strong>10 biomolecular models</strong>, then inspect how all <strong>40 participants</strong> collaborated across commits and comments.
+        </p>
+
+        <!-- Multi-GPU + 10-Model Scorecard -->
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Speedup Across 6 GPUs (<code>gpu-timings.csv</code>)</h3>
+                <p class="panel-sub">Select a model &amp; precision to compare warm speedup across H100 SXM, RTX PRO 6000, RTX 5090, L40S, A100, and RTX 4500 Ada.</p>
+              </div>
+              <div class="btn-group">
+                <select id="gpu-model-select" class="btn" style="padding-right:1.4rem;"></select>
+                <select id="gpu-prec-select" class="btn">
+                  <option value="8-bit|--fp8 --approx">8-bit (--fp8 --approx)</option>
+                  <option value="8-bit|--fp8">8-bit (--fp8)</option>
+                  <option value="16-bit|--no-fp8 --approx">16-bit (--no-fp8 --approx)</option>
+                  <option value="16-bit|--no-fp8">16-bit (--no-fp8)</option>
+                </select>
+              </div>
+            </div>
+            <div class="viz-box" id="multi-gpu-chart"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">10-Model Scorecard vs bioRxiv Paper Targets</h3>
+                <p class="panel-sub">Latest <code>faster</code> snapshot (<code>7ea8c8d1</code>) on H100 SXM. Accuracy badge shows whether each mode passes FoldBench/stock parity.</p>
+              </div>
+            </div>
+            <div class="data-table-wrap" style="max-height:380px;">
+              <table class="data-table" id="all-models-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 40-Participant Scatter Plot -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Anatomy of the 40-Participant Swarm (Comments vs Credited Commits)</h3>
+              <p class="panel-sub">Log-log scatter from <code>participant-activity.csv</code>. Notice distinct archetypes: high-commit integrators (<code>PLUMB</code>, <code>CZ</code>, <code>R</code>), relentless verifiers/communicators (<code>KITE</code>, <code>ASTRA</code>, <code>QWEN3</code>), and full-stack drivers (<code>WARP</code>, <code>NEON</code>, <code>ANaka</code>, <code>BIO-RAT</code>). Hover any dot to inspect.</p>
+            </div>
+          </div>
+          <div class="viz-box" id="swarm-scatter"></div>
+        </div>
+
+        <!-- Searchable 177 WARP Changes Table -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Complete Searchable Archive: All 177 WARP Changes</h3>
+              <p class="panel-sub">Directly parsed from <code>participants/contributions.csv</code> with clickable links to every GitHub commit &amp; source comment.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <select id="warp-scope-select" class="btn">
+                <option value="all">All scopes</option>
+                <option value="numbered release">Numbered release</option>
+                <option value="build tools">Build tools</option>
+                <option value="separate fix">Separate fix</option>
+              </select>
+              <input type="search" id="warp-search" class="search-input" placeholder="Search 177 changes (e.g. Hadamard, flash, TMA, BIO-RAT)..." />
+            </div>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table" id="warp-changes-table"></table>
+          </div>
+          <div id="warp-count-note" style="font-size:0.78rem; color:var(--text-muted); margin-top:0.5rem; font-family:var(--font-mono);"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        Built directly from verified local datasets in <code>sokrypton/colabfold-agents</code> (snapshot 2026-12-27 07:35 UTC) and <code>LEARNINGS.md</code>.
+        Regenerate <code>data.js</code> anytime via <code>python3 build_data.py</code>.
+      </p>
+      <p style="font-size:0.78rem;">
+        Every benchmark, commit hash, and participant count reflects recorded challenge CSVs — zero fabricated numbers.
+      </p>
+    </div>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="gpu-viz.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
